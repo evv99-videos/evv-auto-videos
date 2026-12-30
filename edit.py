@@ -85,7 +85,7 @@ def kill_cuts(clips, limit=56, most=9):
                 a, b = max(0, t - lead), min(c['dur'], t + per - lead)
                 if segs and a <= segs[-1][2] + .3: segs[-1] = (i, segs[-1][1], round(float(b), 2))
                 else: segs.append((i, round(float(a), 2), round(float(b), 2)))
-            i0, a0, b0 = segs[-1]; segs[-1] = (i0, a0, round(float(min(c['dur'], b0 + 2.5)), 2))      # room for the last words
+            i0, a0, b0 = segs[-1]; segs[-1] = (i0, a0, round(float(min(c['dur'], b0 + 4)), 2))      # room for the last words
             at, x, left = [], 0, list(g)
             for _, a, b in segs:
                 while left and left[0] <= b: at.append(round(float(x + left.pop(0) - a), 2))
