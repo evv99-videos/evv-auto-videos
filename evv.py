@@ -226,7 +226,7 @@ def right_name(t):
 def write_meta(u, long_, images, speech, long_link='', kills=0):
     fix = right_name if u['kind'] == 'gaming' else str; u = {**u, 'name': fix(u['name'])}
     what = {'vlog': 'a Delhi / India places vlog', 'event': 'a short clip of an event or a place (mall, festival, celebration)', 'gaming': 'a gameplay highlight'}[u['kind']]
-    me = f"- The player is the channel owner; the in-game name is exactly {CFG['gaming_name']} (never spell it another way, it may look different in a blurry frame). Do not name other players.\n" if u['kind'] == 'gaming' and CFG.get('gaming_name') else ''
+    me = f"- The player is the channel owner; the in-game name is exactly {CFG['gaming_name']} (never spell it another way, it may look different in a blurry frame). Do not name other players. Do not say which map or ground it is unless the recording name says so.\n" if u['kind'] == 'gaming' and CFG.get('gaming_name') else ''
     said = [int(x) for x in re.findall(r'(\d+)\s*(?:kill|frag)', u['name'].lower())]
     if u['kind'] == 'gaming': me += f'- This Short shows all {kills} kills of the player, one after the other. The title and the hook say so.\n' if kills and said == [kills] else '- Do not write how many kills there are.\n'
     ask = f"""You write YouTube text for the Indian channel "Empty Vloggers & Vlogs" (EVV99). This is {'a full video' if long_ else 'a YouTube Short'}: {what}.
