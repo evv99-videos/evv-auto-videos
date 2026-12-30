@@ -9,6 +9,7 @@
   "long_max_minutes": 9,
   "speech_language": "hi",
   "skip_words": ["cricket", "ipl", "wpl", "t20", "movie", "full song"],
+  "gaming_name": "Maharaj1_YT",
   "trash_raw": true,
   "paused": false
 }
