@@ -1,0 +1,162 @@
+"""Editing: finds the good moments, cuts them, adds captions, hook text and music."""
+import glob, json, os, random, shutil, subprocess
+import numpy as np
+FONT = os.path.abspath('assets/Baloo2.ttf'); STEP = 0.1
+def ff(*a): subprocess.run(['ffmpeg', '-y', '-v', 'error', '-nostdin', *map(str, a)], check=True)
+def probe(paths):
+    out = []
+    for p in paths:
+        r = subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', p], capture_output=True, text=True)
+        try: d = json.loads(r.stdout); v = next(x for x in d['streams'] if x['codec_type'] == 'video' and not x.get('disposition', {}).get('attached_pic')); dur = float(d['format']['duration'])
+        except (ValueError, StopIteration, KeyError): continue
+        w, h = int(v['width']), int(v['height']); rot = next((abs(int(x['rotation'])) for x in v.get('side_data_list', []) if 'rotation' in x), 0)
+        if rot in (90, 270): w, h = h, w
+        if dur >= 1.5: out.append({'path': p, 'dur': dur, 'w': w, 'h': h, 'audio': any(x['codec_type'] == 'audio' for x in d['streams'])})
+    return out
+def loud(c):
+    """Loudness in dB for every 0.1 s."""
+    n = int(c['dur'] / STEP) + 1
+    if not c['audio']: return np.full(n, -60.0)
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', c['path'], '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', '-'], capture_output=True).stdout
+    a = np.frombuffer(raw[:len(raw) // 2 * 2], np.int16).astype(np.float32) / 32768; k = int(8000 * STEP); m = len(a) // k
+    if not m: return np.full(n, -60.0)
+    db = 20 * np.log10(np.sqrt((a[:m * k].reshape(m, k) ** 2).mean(1)) + 1e-3)
+    return np.concatenate([db, np.full(max(0, n - m), -60.0)])[:n]
+def smooth(x, sec): k = max(1, int(sec / STEP)); return np.convolve(np.pad(x, (k // 2, k - 1 - k // 2), 'edge'), np.ones(k) / k, 'valid')
+def excite(db):
+    """How far a moment stands out from the minutes around it."""
+    return np.maximum(smooth(db, 1.5) - smooth(db, 90), 0) + 0.5 * np.maximum(smooth(db, 1.5) - np.median(db), 0)
+def quiet(db, t, lo, hi):
+    """The quietest instant near t, so that cuts do not fall inside a word."""
+    a, b = max(0, int(lo / STEP)), min(len(db), int(hi / STEP) + 1)
+    return t if b <= a else (a + int(np.argmin(smooth(db, 0.3)[a:b]))) * STEP
+def windows(score, dur, length, count):
+    """Best non-overlapping windows; the peak lands at about two thirds."""
+    s, out = score.copy(), []
+    while len(out) < count and s.max() > 0.01:
+        p = int(np.argmax(s)) * STEP; a = min(max(0, p - length * .65), max(0, dur - length)); b = min(dur, a + length)
+        if all(b <= x or a >= y for x, y in out): out.append((a, b))
+        s[max(0, int((p - length * .5) / STEP)):int((p + length * .5) / STEP) + 1] = 0
+    return out
+def pick_shorts(clips, kind, want, length):
+    """A list of Shorts, each a list of (clip number, from, to)."""
+    if kind == 'event' or (len(clips) > 1 and kind != 'gaming' and sum(c['dur'] for c in clips) < 40): return [montage(clips, length)]
+    cand = []
+    for i, c in enumerate(clips):
+        db = loud(c); sc = excite(db); L = min(length, c['dur'])
+        if c['dur'] < 8: continue
+        ws = windows(sc, c['dur'], L, want) if c['dur'] > length * 1.3 else [(0, c['dur'])]
+        if not ws: ws = [((c['dur'] - L) / 2, (c['dur'] + L) / 2)]
+        for a, b in ws:
+            peak = float(sc[int(a / STEP):int(b / STEP)].max(initial=0))
+            a = quiet(db, a, a, a + 1.5) if a > 1 else a; b = quiet(db, b, b - 1.5, b) if b < c['dur'] - 1 else b
+            cand.append((peak, i, round(a, 2), round(b, 2)))
+    if not cand: return [montage(clips, length)]
+    return [[(i, a, b)] for _, i, a, b in sorted(cand, reverse=True)[:want]]
+def montage(clips, length):
+    """Quick cuts across all clips, in order."""
+    total = sum(c['dur'] for c in clips)
+    if total <= length: return [(i, 0, round(c['dur'], 2)) for i, c in enumerate(clips)]
+    piece = 3.5; k = max(3, round(length / piece)); per = [max(1, round(k * c['dur'] / total)) for c in clips]
+    while sum(per) > k and len(clips) <= k: per[per.index(max(per))] -= 1
+    out = []
+    for i, c in enumerate(clips):
+        for j in range(per[i]):
+            mid = c['dur'] * (j + .5) / per[i]; a = max(0, min(mid - piece / 2, c['dur'] - piece)); out.append((i, round(a, 2), round(min(c['dur'], a + piece), 2)))
+    if len(out) > k: out = [out[round(x)] for x in np.linspace(0, len(out) - 1, k)]
+    return out
+def pick_long(clips, target):
+    """Keeps the order of the day. Short clips stay whole; long ones keep their liveliest stretches."""
+    total = sum(c['dur'] for c in clips)
+    if total <= target * 1.05: return [(i, 0, round(c['dur'], 2)) for i, c in enumerate(clips)]
+    lim, lo, hi = 0, 0, max(c['dur'] for c in clips)
+    for _ in range(40):                                 # one cap for every clip, so that no place disappears
+        lim = (lo + hi) / 2; lo, hi = (lim, hi) if sum(min(c['dur'], lim) for c in clips) < target else (lo, lim)
+    out = []
+    for i, c in enumerate(clips):
+        if c['dur'] <= lim + 1: out.append((i, 0, round(c['dur'], 2))); continue
+        db = loud(c); sc = smooth(np.maximum(db, -45), 2); L = 18.0 if lim >= 18 else max(4, lim); n = max(1, round(lim / L)); part = c['dur'] / n
+        last = 0
+        for j in range(n):                              # best stretch from each part of the clip
+            a0, a1 = j * part, max(j * part, (j + 1) * part - L); cum = np.concatenate([[0], np.cumsum(sc)]); q = range(int(a0 / STEP), int(a1 / STEP) + 1, 5); w = int(L / STEP)
+            a = max(q, key=lambda x: cum[min(len(sc), x + w)] - cum[x]) * STEP; b = min(c['dur'], a + L)
+            a = max(last, quiet(db, a, max(last, a - 1.5), a + .5)) if a > .5 else 0; b = quiet(db, b, b - .5, min(c['dur'], b + 1.5)) if b < c['dur'] - .5 else c['dur']
+            if out and out[-1][0] == i and a - out[-1][2] < 1: out[-1] = (i, out[-1][1], round(b, 2))
+            elif b - a > 1: out.append((i, round(a, 2), round(b, 2)))
+            last = b
+    return out
+def cut(clips, segs, vertical, work):
+    d = f'{work}/seg'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d); W, H = (1080, 1920) if vertical else (1920, 1080); names = []
+    for n, (i, a, b) in enumerate(segs):
+        c = clips[i]; t = max(1, round((b - a) * 30)) / 30; tall = c['h'] > c['w'] * 1.2; fill = f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}'
+        if tall == vertical: v = f'[0:v:0]{fill}'
+        else:                                           # blurred copy behind, picture in front
+            front = f"crop='min(iw,ih*1.25)':ih,scale={W}:-2" if vertical else f'scale=-2:{H}'
+            v = f'[0:v:0]split[x][y];[x]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},gblur=sigma=12,eq=brightness=-0.12,scale={W}:{H}[bg];[y]{front}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2'
+        au = '[0:a:0]aresample=48000:async=1,apad' if c['audio'] else 'anullsrc=r=48000:cl=stereo'
+        out = f'{d}/{n:03d}.mkv'; names.append(out)
+        ff('-ss', a, '-i', c['path'], '-filter_complex', f'{v},fps=30,setsar=1,tpad=stop_mode=clone:stop_duration=2,format=yuv420p[v];{au},aformat=channel_layouts=stereo[a]', '-map', '[v]', '-map', '[a]', '-t', f'{t:.4f}', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', 18, '-video_track_timescale', 15360, '-c:a', 'pcm_s16le', out)
+    open(f'{d}/list.txt', 'w').write(''.join(f"file '{x}'\n" for x in names)); raw = f'{work}/raw.mkv'
+    ff('-f', 'concat', '-safe', 0, '-i', f'{d}/list.txt', '-c', 'copy', raw); shutil.rmtree(d); return raw
+def length(p): return float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', p], capture_output=True, text=True, check=True).stdout)
+_model = None
+def listen(raw, lang):
+    """[(from, to, word)]. Without speech, or without the speech tool, the list is empty and the video has no captions."""
+    global _model
+    try:
+        from faster_whisper import WhisperModel
+        _model = _model or WhisperModel(os.environ.get('WHISPER', 'large-v3-turbo'), device='cpu', compute_type='int8')
+        segs, _ = _model.transcribe(raw, language=lang or None, word_timestamps=True, vad_filter=True, condition_on_previous_text=False, beam_size=2)
+        return [(w.start, w.end, w.word.strip()) for s in segs if s.avg_logprob > -0.9 and s.no_speech_prob < 0.6 and s.compression_ratio < 2.4 for w in s.words if w.word.strip()]
+    except Exception as x: print('captions skipped:', type(x).__name__, flush=True); return []
+def stamp(t): t = max(0, t); return f'{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}'
+def captions(words, vertical, hook, path):
+    clean = lambda t: t.replace('\\', '').replace('{', '(').replace('}', ')').replace('\n', ' ')
+    W, H, size, up, k = (1080, 1920, 78, 430, 4) if vertical else (1920, 1080, 54, 60, 8)
+    o = [f'[Script Info]\nScriptType: v4.00+\nPlayResX: {W}\nPlayResY: {H}\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,OutlineColour,BackColour,Bold,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV\n'
+         f'Style: C,Baloo 2,{size},&H00FFFFFF,&H00101010,&H80000000,1,1,5,1,2,90,90,{up}\nStyle: H,Baloo 2,84,&H00101010,&H0000D7FF,&H0000D7FF,1,3,18,0,8,80,80,250\n\n[Events]\nFormat: Layer,Start,End,Style,Text']
+    if hook and vertical: o.append(f'Dialogue: 1,{stamp(0)},{stamp(3.2)},H,{{\\fad(0,200)}}{clean(hook)}')
+    groups = []
+    for w in words:
+        if groups and len(groups[-1]) < k and w[0] - groups[-1][-1][1] < .7: groups[-1].append(w)
+        else: groups.append([w])
+    for gi, g in enumerate(groups):
+        limit = groups[gi + 1][0][0] if gi + 1 < len(groups) else 1e9
+        for j, w in enumerate(g):
+            end = g[j + 1][0] if j + 1 < len(g) else min(w[1] + .35, limit)
+            if end > w[0]: o.append(f"Dialogue: 0,{stamp(w[0])},{stamp(end)},C," + ' '.join((r'{\c&H00D7FF&}' + clean(x[2]) + r'{\c&HFFFFFF&}') if q == j else clean(x[2]) for q, x in enumerate(g)))
+    open(path, 'w', encoding='utf-8').write('\n'.join(o) + '\n')
+def finish(raw, words, out, vertical, kind, hook, work, seed):
+    dur = length(raw); ass = f'{work}/c.ass'; captions(words, vertical, hook, ass)
+    talk = sum(b - a for a, b, _ in words) / dur; music = sorted(glob.glob('assets/music/*.mp3'))
+    vf = f"[0:v]ass={ass}:fontsdir={os.path.dirname(FONT)}[v]"; end = f'afade=t=out:st={max(0, dur - 1):.2f}:d=1,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]'; extra = []
+    if kind == 'gaming' or not music: au = f'[0:a]{end}'
+    else:
+        extra = ['-stream_loop', -1, '-i', random.Random(seed).choice(music)]
+        # an event clip without talking gets music instead of the songs playing in the hall
+        mine, theirs = (.08, .7) if kind == 'event' and talk < .15 else (1, .16)
+        au = f'[0:a]volume={mine}[o];[1:a]volume={theirs}[m];[o][m]amix=inputs=2:duration=first:normalize=0,{end}'
+    ff('-i', raw, *extra, '-filter_complex', vf + ';' + au, '-map', '[v]', '-map', '[a]', '-t', f'{dur:.3f}', '-c:v', 'libx264', '-preset', 'medium', '-crf', 20, '-maxrate', '14M', '-bufsize', '28M', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out)
+def frames(raw, work, n):
+    dur, out = length(raw), []
+    for i in range(n):
+        p = f'{work}/f{i}.jpg'; ff('-ss', f'{dur * (i + .5) / n:.2f}', '-i', raw, '-frames:v', 1, '-vf', 'scale=640:-2', '-q:v', 5, p); out.append(p)
+    return out
+def thumbnail(raw, text, out, work):
+    from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageStat
+    dur, best = length(raw), None
+    for i in range(16):
+        p = f'{work}/t.png'; ff('-ss', f'{dur * (i + .5) / 16:.2f}', '-i', raw, '-frames:v', 1, '-vf', 'scale=1280:720', p); im = Image.open(p).convert('RGB')
+        g = im.convert('L'); sharp = ImageStat.Stat(g.filter(ImageFilter.FIND_EDGES)).stddev[0]; light = ImageStat.Stat(g).mean[0]; colour = ImageStat.Stat(im.convert('HSV')).mean[1]
+        q = sharp + colour * .2 - abs(light - 125) * .3
+        if best is None or q > best[0]: best = (q, im)
+    im = ImageEnhance.Contrast(ImageEnhance.Color(best[1]).enhance(1.25)).enhance(1.1)
+    if text:
+        d = ImageDraw.Draw(im); size = 150
+        while True:
+            f = ImageFont.truetype(FONT, size); f.set_variation_by_axes([800]); w = d.textlength(text.upper(), font=f)
+            if w < 1160 or size < 60: break
+            size -= 6
+        x0, y0, x1, y1 = d.textbbox((60, 0), text.upper(), font=f); top = 660 - (y1 - y0)
+        d.rounded_rectangle((36, top - 24, x1 + 26, 684), 22, fill=(255, 215, 0)); d.text((60, top - y0), text.upper(), font=f, fill=(16, 16, 16))
+    im.save(out, quality=90); return out
