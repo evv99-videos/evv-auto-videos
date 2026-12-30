@@ -96,6 +96,23 @@ def choose(us, s, slot):
     # events are about today, so they go first; then never the same kind twice in a row if there is a choice
     rank = {'event': 0, 'vlog': 1, 'gaming': 2}
     return min(todo, key=lambda u: (u['kind'] != 'event', u['kind'] == s.get('last_kind'), rank[u['kind']], u['at']), default=None)
+tag = lambda f: hashlib.sha1(f['id'].encode()).hexdigest()[:10]
+def finished(u, st):
+    want = {'event': 1, 'gaming': CFG['gaming_shorts_per_recording'], 'vlog': CFG['vlog_shorts_per_vlog']}[u['kind']]
+    return not st.get('dead') and len(st.get('shorts', [])) >= st.get('max', want) and (u['kind'] != 'vlog' or bool(st.get('long')))
+def tidy(us, s):
+    """Moves used recordings to the Drive trash (30 days to undo), only once every video made from them is processed on YouTube."""
+    if FORCE or not CFG.get('trash_raw'): return
+    for u in us:
+        st = s['units'].get(u['id'], {}); used = [f for f in u['files'] if tag(f) in st.get('files', [])]
+        vids = [v for v in st.get('shorts', []) + [st.get('long', '')] if re.fullmatch(r'[\w-]{11}', v)]
+        if not used or not vids or not finished(u, st): continue
+        r = api('GET', '/youtube/v3/videos', 'YT_REFRESH_TOKEN', params={'part': 'status', 'id': ','.join(vids)})
+        good = [v for v in (r.json().get('items', []) if r.ok else []) if v['status'].get('uploadStatus') == 'processed']
+        if len(good) < len(vids): log('raw file kept: a video is still processing, failed or deleted'); continue
+        for f in used:
+            r = api('PATCH', f"/drive/v3/files/{f['id']}", 'DRIVE_REFRESH_TOKEN', params={'supportsAllDrives': 'true'}, json={'trashed': True})
+            log('raw file moved to Drive trash' if r.ok else f'raw file could not be moved to trash ({r.status_code}): purana token, ya file kisi aur Gmail ki hai')
 def download(u):
     d = f'{WORK}/src'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d); paths = []
     for i, f in enumerate(u['files']):
@@ -219,6 +236,9 @@ def make(slot, u, s, seen):
     mark = ('evvtest-' if FORCE else 'evvid-') + u['id'] + '-' + ('long' if long_ else f's{n}')
     if mark in seen:                                    # uploaded earlier, but the note was lost
         log('already on the channel, noted'); st.__setitem__('long', seen[mark]) if long_ else st['shorts'].append(seen[mark]); save(s); return False
+    if st.get('files'): u = {**u, 'files': [f for f in u['files'] if tag(f) in st['files']]}      # a clip added later is not part of this plan
+    else: st['files'] = [tag(f) for f in u['files']]
+    if len(u['files']) < len(st['files']): st['dead'] = 'clip hata di gayi'; save(s); return False
     clips = edit.probe(download(u))
     if not clips: st['dead'] = 'video nahi khuli'; save(s); return False
     if long_:
@@ -248,9 +268,9 @@ def make(slot, u, s, seen):
 def main():
     s = load(); due = slots(s)
     if len(sys.argv) > 1 and sys.argv[1] == 'check':
-        ok = False
+        ok = False; us = units(); tidy(us, s)
         if due:
-            us = units(); ok = any(choose(us, s, x) for x in due); log(f'{len(us)} items in Drive, due now: {due if ok else "nothing"}')
+            ok = any(choose(us, s, x) for x in due); log(f'{len(us)} items in Drive, due now: {due if ok else "nothing"}')
         with open(os.environ.get('GITHUB_OUTPUT', os.devnull), 'a') as h: h.write(f'due={"true" if ok else "false"}\n')
         return
     if not due: return log('nothing due')
