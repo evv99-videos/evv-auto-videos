@@ -21,9 +21,11 @@ def log(*a): print(*a, flush=True)
 
 # ---------- state ----------
 def load():
+    if FORCE: return {'first_upload': '', 'last_short': '', 'last_long': '', 'units': {}}      # a test may use any clip and counts for nothing
     try: return json.load(open('state.json', encoding='utf-8'))
     except FileNotFoundError: return {'first_upload': '', 'last_short': '', 'last_long': '', 'units': {}}
-def save(s): json.dump(s, open('state.json', 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
+def save(s):
+    if not FORCE: json.dump(s, open('state.json', 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
 def week_start(t):
     names = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
     d = t - dt.timedelta(days=(t.weekday() - names.index(CFG['long_day'].lower())) % 7)
@@ -119,7 +121,7 @@ def youtube_check():
     pl = me[0]['contentDetails']['relatedPlaylists']['uploads']
     ids = [x['contentDetails']['videoId'] for x in api('GET', '/youtube/v3/playlistItems', 'YT_REFRESH_TOKEN', params={'part': 'contentDetails', 'playlistId': pl, 'maxResults': 50}).json().get('items', [])]
     vs = api('GET', '/youtube/v3/videos', 'YT_REFRESH_TOKEN', params={'part': 'snippet', 'id': ','.join(ids)}).json().get('items', []) if ids else []
-    return {t: v['id'] for v in vs for t in v['snippet'].get('tags', []) if t.startswith('evvauto')}
+    return {t: v['id'] for v in vs for t in v['snippet'].get('tags', []) if t.startswith('evvid')}
 def upload(path, m, privacy, category, thumb=None):
     body = {'snippet': {'title': m['title'], 'description': m['description'], 'tags': m['tags'], 'categoryId': category, 'defaultLanguage': 'hi', 'defaultAudioLanguage': 'hi'},
             'status': {'privacyStatus': privacy, 'selfDeclaredMadeForKids': False}}
@@ -166,6 +168,7 @@ def gemini(prompt, images=()):
                     d = json.loads(re.sub(r'^```(?:json)?|```$', '', t.strip()).strip())
                     if isinstance(d, dict): return d
                 log('Gemini', m, r.status_code)
+                if r.status_code in (400, 401, 403): log('Gemini key kaam nahi kar rahi: free tier ya billing check karo'); return None
             except (requests.RequestException, ValueError, KeyError, IndexError) as x: log('Gemini', m, type(x).__name__)
         if turn < 2: time.sleep(30)
     return None
@@ -183,6 +186,7 @@ Answer with ONE JSON object: {{"title": str, "description": str, "tags": [8 to 1
     plain = '' if re.fullmatch(r'(?i)(vid|img|screenrecord\w*|screen|recording|mov|pxl|video|whatsapp)?[\W_\d]*(wa\d+)?', u['name']) else ' '.join(re.sub(r'[_<>#]', ' ', u['name']).split())
     title = S('title', 95) or plain[:80] or {'vlog': 'Delhi Vlog', 'event': 'Aaj ka Event', 'gaming': 'Gaming Highlight'}[u['kind']] + ' | EVV99'
     tags = [str(t).strip('# ')[:30] for t in d.get('tags') or [] if str(t).strip('# ')][:12] if isinstance(d.get('tags'), list) else []
+    if not d and plain: d = {'description': {'vlog': f'{plain}: poora tour, Empty Vloggers & Vlogs ke saath.', 'event': f'{plain} ki ek jhalak, Empty Vloggers & Vlogs ke saath.', 'gaming': f'{plain}: gameplay ke best moments.'}[u['kind']], 'hook': plain if len(plain) <= 30 else ''}
     hashes = {'vlog': '#delhivlog #evv99', 'event': '#delhi #evv99', 'gaming': '#gaming #evv99'}[u['kind']] + ('' if long_ else ' #shorts')
     desc = '\n\n'.join(x for x in (S('description', 1500), f'Full video: {long_link}' if long_link else '', 'Instagram: https://www.instagram.com/empty_vloggers_and_vlog/', hashes) if x)
     return {'title': title, 'description': desc, 'tags': tags, 'hook': S('hook', 30), 'thumb': S('thumb', 20) or plain[:20]}
@@ -191,7 +195,7 @@ Answer with ONE JSON object: {{"title": str, "description": str, "tags": [8 to 1
 def make(slot, u, s, seen):
     import edit
     st = s['units'].setdefault(u['id'], {'kind': u['kind'], 'shorts': []}); long_ = slot == 'long'; n = len(st['shorts']) + 1
-    mark = f"evvauto-{u['id']}-" + ('long' if long_ else f's{n}')
+    mark = ('evvtest-' if FORCE else 'evvid-') + u['id'] + '-' + ('long' if long_ else f's{n}')
     if mark in seen:                                    # uploaded earlier, but the note was lost
         log('already on the channel, noted'); st.__setitem__('long', seen[mark]) if long_ else st['shorts'].append(seen[mark]); save(s); return False
     clips = edit.probe(download(u))
