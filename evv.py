@@ -118,6 +118,10 @@ def book(extra=None):
     """Updates the Google Sheet. A problem there never stops a video."""
     try: import sheet; log('sheet updated:', sheet.sync(api, lambda p: groq(p, quick=True), extra), 'videos')
     except (Exception, SystemExit) as x: log('sheet not updated:', type(x).__name__, x if isinstance(x, RuntimeError) else '')
+def lists():
+    """Playlists by content. A problem there never stops a video."""
+    try: import playlists; log('playlists:', playlists.sync(api, log), 'added')
+    except (Exception, SystemExit) as x: log('playlists not updated:', type(x).__name__, x if isinstance(x, RuntimeError) else '')
 def download(u):
     d = f'{WORK}/src'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d); paths = []
     for i, f in enumerate(u['files']):
@@ -285,7 +289,7 @@ def make(slot, u, s, seen):
 def main():
     s = load(); due = slots(s)
     if len(sys.argv) > 1 and sys.argv[1] == 'check':
-        ok = False; us = units(); tidy(us, s); FORCE or book()
+        ok = False; us = units(); tidy(us, s); FORCE or book(); FORCE or lists()
         if due:
             ok = any(choose(us, s, x) for x in due); log(f'{len(us)} items in Drive, due now: {due if ok else "nothing"}')
         with open(os.environ.get('GITHUB_OUTPUT', os.devnull), 'a') as h: h.write(f'due={"true" if ok else "false"}\n')
