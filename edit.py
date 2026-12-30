@@ -72,7 +72,7 @@ def montage(clips, length):
         for j in range(parts):
             a0 = int(c['dur'] * j / parts * 4); a1 = max(a0, int(c['dur'] * (j + 1) / parts * 4) - w); mean = lambda a: float(q[a:a + w].mean() + .5 * q[a:a + w].min()) if len(q[a:a + w]) else -9
             a = max(range(a0, a1 + 1), key=mean); t = max(0, min(a / 4, c['dur'] - piece)); out.append((mean(a), i, round(t, 2), round(min(c['dur'], t + piece), 2)))
-    out = sorted(out, reverse=True)[:k]; out = out[:5] + [x for x in out[5:] if x[0] > 0]; best = out[0]; out = [best] + sorted((x for x in out[1:]), key=lambda x: x[1:])
+    out = sorted(out, reverse=True)[:k]; out = out[:9] + [x for x in out[9:] if x[0] > 0]; best = out[0]; out = [best] + sorted((x for x in out[1:]), key=lambda x: x[1:])
     return [x[1:] for x in out]
 def pick_long(clips, target):
     """Keeps the order of the day. Short clips stay whole; long ones keep their liveliest stretches."""
