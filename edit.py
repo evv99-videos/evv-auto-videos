@@ -39,7 +39,7 @@ def windows(score, dur, length, count):
         s[max(0, int((p - length * .5) / STEP)):int((p + length * .5) / STEP) + 1] = 0
     return out
 KILLS, AT = [], []                                      # for each Short of the last plan: how many kills, and when they are seen in the finished Short
-SEEN = []                                               # every badge of the last recording: when, how alike, how many others carry the same name (-1: no name)
+SEEN, SKY = [], []                                               # every badge of the last recording: when, how alike, how many others carry the same name (-1: no name)
 def own_kills(badge, plate, fps):
     """Where the helmet badge is seen. The first kill has it a little lower and without a name; later ones carry the killer's name, so kills of a team mate (seen after the player's own death) are left out."""
     look = np.frombuffer(zlib.decompress(base64.b64decode(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'badge.txt')).read())), np.uint8).reshape(32, 32, 3)[:29].astype(np.float32); yy, xx = np.mgrid[:29, :32]; inside = np.abs(xx - 16) <= 14.5 - .33 * yy
@@ -48,10 +48,10 @@ def own_kills(badge, plate, fps):
     for i in np.where(s > .62)[0]:
         if i - last > 2: hits.append([])
         hits[-1].append(int(i)); last = i
-    hits = [x for x in hits if s[x].max() > .7 or len(x) > 1]; names = []
+    hits = [x for x in hits if s[x].max() > .7 or len(x) > 1]; names = []; SKY.clear()
     for x in hits:
-        q = np.median(plate[x], 0); dim = np.convolve((q.max(2) < 120).mean(0) > .3, np.ones(15), 'same') > 9; e = np.maximum(q[..., 2] - q[..., 0] - 25, 0) * dim; cols = np.where((e > 25).sum(0) > 2)[0]
-        if np.median(low[x]) > 2 or dim.sum() < 60 or len(cols) < 40: names.append(None); continue
+        q = np.median(plate[x], 0); dim = np.convolve((q.max(2) < 120).mean(0) > .3, np.ones(15), 'same') > 9; e = q[..., 2] - q[..., 0]; sky = float(np.median(e[:, dim])) if dim.any() else 0; SKY.append(round(sky)); e = np.maximum(e - 25, 0) * dim; cols = np.where((e > 25).sum(0) > 2)[0]
+        if sky > 36 or np.median(low[x]) > 2 or dim.sum() < 60 or len(cols) < 40: names.append(None); continue      # not readable, for example in front of a blue sky: the kill stays
         e = np.pad(e[:, cols[0]:], ((3, 3), (17, cols[0] + 17)))[:, :121]; e = sum(np.roll(e, (u, d), (0, 1)) for u in (-1, 0, 1) for d in (-1, 0, 1)); names.append(e[:, :118])      # the first letters are enough
     def alike(a, b): b = b - b.mean(1, keepdims=True); return max(float((x * b).sum() / (np.linalg.norm(x) * np.linalg.norm(b) + 1)) for d in range(-16, 17) for u in (-1, 0, 1) for x in [np.roll(a, (u, d), (0, 1)) - a.mean(1)[np.clip(np.arange(len(a)) - u, 0, len(a) - 1), None]])
     votes = [-1 if a is None else sum(b is not None and alike(a, b) > .72 for b in names) for a in names]
