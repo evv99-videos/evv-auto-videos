@@ -53,18 +53,27 @@ def pick_shorts(clips, kind, want, length):
             cand.append((peak, i, round(a, 2), round(b, 2)))
     if not cand: return [montage(clips, length)]
     return [[(i, a, b)] for _, i, a, b in sorted(cand, reverse=True)[:want]]
+def looks(c):
+    """How good every quarter second looks: sharp, steady and not dark."""
+    W, H = 160, 90; raw = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', c['path'], '-map', '0:v:0', '-vf', f'fps=4,scale={W}:{H},format=gray', '-f', 'rawvideo', '-'], capture_output=True).stdout
+    n = len(raw) // (W * H); f = np.frombuffer(raw[:n * W * H], np.uint8).reshape(n, H, W).astype(np.float32)
+    if n < 2: return np.ones(int(c['dur'] * 4) + 1)
+    sharp = np.abs(np.diff(f, axis=1)).mean((1, 2)) + np.abs(np.diff(f, axis=2)).mean((1, 2)); move = np.abs(np.diff(f, axis=0)).mean((1, 2)); move = np.concatenate([move[:1], move]); light = f.mean((1, 2))
+    return np.minimum(sharp / (np.median(sharp) + 1), 2) - 1.2 * np.minimum(move / 18, 2) - np.maximum(0, 45 - light) / 25
 def montage(clips, length):
-    """Quick cuts across all clips, in order."""
+    """Quick cuts of the best looking moments; the very best one opens the video."""
     total = sum(c['dur'] for c in clips)
     if total <= length: return [(i, 0, round(c['dur'], 2)) for i, c in enumerate(clips)]
     piece = 3.5; k = max(3, round(length / piece)); per = [max(1, round(k * c['dur'] / total)) for c in clips]
     while sum(per) > k and len(clips) <= k: per[per.index(max(per))] -= 1
-    out = []
+    out = []; w = int(piece * 4)
     for i, c in enumerate(clips):
-        for j in range(per[i]):
-            mid = c['dur'] * (j + .5) / per[i]; a = max(0, min(mid - piece / 2, c['dur'] - piece)); out.append((i, round(a, 2), round(min(c['dur'], a + piece), 2)))
-    if len(out) > k: out = [out[round(x)] for x in np.linspace(0, len(out) - 1, k)]
-    return out
+        q = looks(c); parts = min(max(1, int(c['dur'] / piece)), max(1, round(per[i] * 1.6)))      # more parts than needed, so that the poor ones can go
+        for j in range(parts):
+            a0 = int(c['dur'] * j / parts * 4); a1 = max(a0, int(c['dur'] * (j + 1) / parts * 4) - w); mean = lambda a: float(q[a:a + w].mean() + .5 * q[a:a + w].min()) if len(q[a:a + w]) else -9
+            a = max(range(a0, a1 + 1), key=mean); t = max(0, min(a / 4, c['dur'] - piece)); out.append((mean(a), i, round(t, 2), round(min(c['dur'], t + piece), 2)))
+    out = sorted(out, reverse=True)[:k]; out = out[:5] + [x for x in out[5:] if x[0] > 0]; best = out[0]; out = [best] + sorted((x for x in out[1:]), key=lambda x: x[1:])
+    return [x[1:] for x in out]
 def pick_long(clips, target):
     """Keeps the order of the day. Short clips stay whole; long ones keep their liveliest stretches."""
     total = sum(c['dur'] for c in clips)
@@ -106,7 +115,8 @@ def listen(raw, lang):
     try:
         from faster_whisper import WhisperModel
         _model = _model or WhisperModel(os.environ.get('WHISPER', 'large-v3-turbo'), device='cpu', compute_type='int8')
-        segs, _ = _model.transcribe(raw, language=lang or None, word_timestamps=True, vad_filter=True, condition_on_previous_text=False, beam_size=2)
+        pcm = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', raw, '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], capture_output=True, check=True).stdout
+        segs, _ = _model.transcribe(np.frombuffer(pcm, np.int16).astype(np.float32) / 32768, language=lang or None, word_timestamps=True, vad_filter=True, condition_on_previous_text=False, beam_size=2)
         return [(w.start, w.end, w.word.strip()) for s in segs if s.avg_logprob > -0.9 and s.no_speech_prob < 0.6 and s.compression_ratio < 2.4 for w in s.words if w.word.strip()]
     except Exception as x: print('captions skipped:', type(x).__name__, flush=True); return []
 def stamp(t): t = max(0, t); return f'{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}'
