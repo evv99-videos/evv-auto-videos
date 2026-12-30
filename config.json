@@ -9,5 +9,6 @@
   "long_max_minutes": 9,
   "speech_language": "hi",
   "skip_words": ["cricket", "ipl", "wpl", "t20", "movie", "full song"],
+  "trash_raw": true,
   "paused": false
 }
