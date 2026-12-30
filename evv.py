@@ -215,7 +215,12 @@ def gemini(prompt, images=()):
             except (requests.RequestException, ValueError, KeyError, IndexError) as x: log('Gemini', m, type(x).__name__)
         if turn < 2: time.sleep(30)
     return None
+def right_name(t):
+    """The gaming name in its one right spelling, whatever the file name or the writer made of it."""
+    good = CFG.get('gaming_name', ''); base = re.match(r'[A-Za-z]*', good)[0]
+    return re.sub(rf'(?i)(?<![a-z0-9]){base}(?:_?[1il])?(?:[ _]?yt)?(?![a-z0-9])', lambda _: good, t) if len(base) > 3 else t
 def write_meta(u, long_, images, speech, long_link='', kills=0):
+    fix = right_name if u['kind'] == 'gaming' else str; u = {**u, 'name': fix(u['name'])}
     what = {'vlog': 'a Delhi / India places vlog', 'event': 'a short clip of an event or a place (mall, festival, celebration)', 'gaming': 'a gameplay highlight'}[u['kind']]
     me = f"- The player is the channel owner; the in-game name is exactly {CFG['gaming_name']} (never spell it another way, it may look different in a blurry frame). Do not name other players.\n" if u['kind'] == 'gaming' and CFG.get('gaming_name') else ''
     said = [int(x) for x in re.findall(r'(\d+)\s*(?:kill|frag)', u['name'].lower())]
@@ -229,9 +234,9 @@ Answer with ONE JSON object: {{"title": str, "description": str, "tags": [10 to 
 - tags: what people type in YouTube search for this, from exact (the title phrase) to broad. hashtags: without the # sign, one word each.
 - hook: max 26 characters, Roman script, on-screen text that makes people keep watching. thumb: max 18 characters, Roman script.
 {me}- Use only what the name, frames or speech show. Give a number (kills, score, rank) only if it is clearly readable in a frame. Never invent prices, timings, dates, names or results. Do not name private people. No other creators' names. No clickbait that the video does not deliver."""
-    d = groq(ask, images) or gemini(ask, images) or {}
+    d = json.loads(fix(json.dumps(groq(ask, images) or gemini(ask, images) or {}, ensure_ascii=False)))
     S = lambda k, n: ' '.join(re.sub(r'[<>#]', '', str(d.get(k) or '')).split())[:n].strip()
-    plain = '' if re.fullmatch(r'(?i)(vid|img|screenrecord\w*|screen|recording|mov|pxl|video|whatsapp)?[\W_\d]*(wa\d+)?', u['name']) else ' '.join(re.sub(r'[_<>#]', ' ', u['name']).split())
+    plain = '' if re.fullmatch(r'(?i)(vid|img|screenrecord\w*|screen|recording|mov|pxl|video|whatsapp)?[\W_\d]*(wa\d+)?', u['name']) else fix(' '.join(re.sub(r'[_<>#]', ' ', u['name']).split()))
     title = S('title', 95) or plain[:80] or {'vlog': 'Delhi Vlog', 'event': 'Aaj ka Event', 'gaming': 'Gaming Highlight'}[u['kind']] + ' | EVV99'
     tags = [str(t).strip('# ')[:30] for t in d.get('tags') or [] if str(t).strip('# ')][:14] if isinstance(d.get('tags'), list) else []
     if not d and plain: d = {'description': {'vlog': f'{plain}: poora tour, Empty Vloggers & Vlogs ke saath.', 'event': f'{plain} ki ek jhalak, Empty Vloggers & Vlogs ke saath.', 'gaming': f'{plain}: gameplay ke best moments.'}[u['kind']], 'hook': plain if len(plain) <= 30 else ''}
