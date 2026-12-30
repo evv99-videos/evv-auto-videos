@@ -1,9 +1,9 @@
-name: Voice test
+name: Kill check
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  voice:
+  count:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -13,24 +13,7 @@ jobs:
       DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Tools
-        run: |
+      - run: |
           sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends ffmpeg
-          pip install -q torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
-          pip install -q chatterbox-tts "setuptools<81" soundfile requests sherpa-onnx==1.12.40
-      - name: Awaaz 4 as a reference
-        run: |
-          curl -sSL https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-pratham-medium.tar.bz2 | tar xj
-          python - <<'E'
-          import sherpa_onnx as s, soundfile as f
-          d = 'vits-piper-hi_IN-pratham-medium/'
-          t = s.OfflineTts(s.OfflineTtsConfig(model=s.OfflineTtsModelConfig(vits=s.OfflineTtsVitsModelConfig(model=d + 'hi_IN-pratham-medium.onnx', tokens=d + 'tokens.txt', data_dir=d + 'espeak-ng-data'))))
-          a = t.generate('अरे भाई, आज तो मज़ा आ गया! मैं अकेला था और सामने पूरी टीम खड़ी थी। फिर भी मैंने हिम्मत नहीं हारी, और एक एक करके सबको हरा दिया।'); f.write('ref.wav', a.samples, a.sample_rate)
-          E
-      - name: Speak
-        run: |
-          python -u voice_test.py 2>&1 | grep -v "it/s"
-          exit ${PIPESTATUS[0]}
+          pip install -q --break-system-packages numpy requests
+          python3 -u killcheck.py
