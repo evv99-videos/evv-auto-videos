@@ -8,7 +8,7 @@ EVV videos is a private tool used only by the owner of the YouTube channel "Empt
 
 **How it is used**
 - Recordings are edited on a temporary GitHub Actions machine, which is deleted after each run.
-- A few still frames and the speech text of a video are sent to the Google Gemini API to write its title and description.
+- A few still frames and the speech text of a video are sent to an AI service (Groq or Google Gemini) to write its title and description.
 - Data is not sold, used for advertising, or shared with anyone else.
 
 **What is kept**
