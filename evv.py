@@ -115,7 +115,7 @@ def tidy(us, s):
             log('raw file moved to Drive trash' if r.ok else f'raw file could not be moved to trash ({r.status_code}): purana token, ya file kisi aur Gmail ki hai')
 def book(extra=None):
     """Updates the Google Sheet. A problem there never stops a video."""
-    try: import sheet; log('sheet updated:', sheet.sync(api, groq, extra), 'videos')
+    try: import sheet; log('sheet updated:', sheet.sync(api, lambda p: groq(p, quick=True), extra), 'videos')
     except (Exception, SystemExit) as x: log('sheet not updated:', type(x).__name__, x if isinstance(x, RuntimeError) else '')
 def download(u):
     d = f'{WORK}/src'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d); paths = []
@@ -170,24 +170,25 @@ def upload(path, m, privacy, category, thumb=None):
     return vid
 
 # ---------- the writer: Groq (free), else Gemini, else the file name ----------
-def groq(prompt, images=()):
+def groq(prompt, images=(), quick=False):
     key = os.environ.get('GROQ_API_KEY', '').strip()
     if not key: return None
     pics = [images[len(images) // 4], images[-1 - len(images) // 4]] if len(images) > 1 else list(images)      # the free plan has room for two
     seen = [{'type': 'text', 'text': prompt}] + [{'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + base64.b64encode(open(p, 'rb').read()).decode()}} for p in pics]
     eye = os.environ.get('GROQ_MODEL', 'qwen/qwen3.8-27b')
-    for model, content, extra in ((eye, seen, {'reasoning_effort': 'none'}), (eye, seen, {}), ('openai/gpt-oss-120b', prompt, {})):
-        for turn in range(2):
+    last = ('openai/gpt-oss-120b', prompt, {'reasoning_effort': 'low'})      # quick: only this one, once, so that ideas for old videos never use up the limit of new ones
+    for model, content, extra in ((last,) if quick else ((eye, seen, {'reasoning_effort': 'none'}), (eye, seen, {}), last)):
+        for turn in range(1 if quick else 2):
             try:
                 r = requests.post(os.environ.get('GROQ_BASE', 'https://api.groq.com/openai/v1/') + 'chat/completions', headers={'Authorization': 'Bearer ' + key}, timeout=120,
                                   json={'model': model, 'messages': [{'role': 'user', 'content': content}], 'temperature': 0.6, 'max_completion_tokens': 1500, 'response_format': {'type': 'json_object'}, **extra})
                 if r.ok:
                     d = json.loads(r.json()['choices'][0]['message']['content'])
                     if isinstance(d, dict) and d.get('title'): log('writer:', model); return d
-                log('Groq', model, r.status_code)
+                log('Groq', model, r.status_code, *re.findall(r'\b(?:[IO]?TP[MD]|RP[MD])\b', r.text)[:1])
                 if r.status_code != 429: break
             except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as x: log('Groq', model, type(x).__name__)
-            time.sleep(65)
+            if not quick: time.sleep(65)
     return None
 # ---------- Gemini ----------
 def gemini(prompt, images=()):
