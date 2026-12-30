@@ -38,7 +38,7 @@ def windows(score, dur, length, count):
         if all(b <= x or a >= y for x, y in out): out.append((a, b))
         s[max(0, int((p - length * .5) / STEP)):int((p + length * .5) / STEP) + 1] = 0
     return out
-KILLS = []                                              # kills in each Short of the last plan, 0 = not known
+KILLS, AT = [], []                                      # for each Short of the last plan: how many kills, and when they are seen in the finished Short
 def kills(c, fps=4):
     """When the player gets a kill in Free Fire: the number in the red box at the top right changes, or the gold KNOCKDOWN banner appears."""
     w, h, bw, bh = 48, 44, 64, 16
@@ -79,14 +79,19 @@ def kill_cuts(clips, limit=56, most=9):
                 a, b = max(0, t - lead), min(c['dur'], t + per - lead)
                 if segs and a <= segs[-1][2] + .3: segs[-1] = (i, segs[-1][1], round(float(b), 2))
                 else: segs.append((i, round(float(a), 2), round(float(b), 2)))
-            out.append((len(g), segs))
+            i0, a0, b0 = segs[-1]; segs[-1] = (i0, a0, round(float(min(c['dur'], b0 + 2.5)), 2))      # room for the last words
+            at, x, left = [], 0, list(g)
+            for _, a, b in segs:
+                while left and left[0] <= b: at.append(round(float(x + left.pop(0) - a), 2))
+                x += b - a
+            out.append((len(g), segs, at))
     return out
 def pick_shorts(clips, kind, want, length):
     """A list of Shorts, each a list of (clip number, from, to)."""
-    KILLS.clear()
+    KILLS.clear(); AT.clear()
     if kind == 'gaming':
         best = kill_cuts(clips)[:want]
-        if best and sum(b - a for _, a, b in best[0][1]) >= 8: KILLS.extend(k for k, _ in best); return [s for _, s in best]
+        if best and sum(b - a for _, a, b in best[0][1]) >= 8: KILLS.extend(k for k, _, _ in best); AT.extend(t for _, _, t in best); return [s for _, s, _ in best]
     if kind == 'event' or (len(clips) > 1 and kind != 'gaming' and sum(c['dur'] for c in clips) < 40): return [montage(clips, length)]
     cand = []
     for i, c in enumerate(clips):
@@ -183,11 +188,13 @@ def captions(words, vertical, hook, path):
             end = g[j + 1][0] if j + 1 < len(g) else min(w[1] + .35, limit)
             if end > w[0]: o.append(f"Dialogue: 0,{stamp(w[0])},{stamp(end)},C," + ' '.join((r'{\c&H00D7FF&}' + clean(x[2]) + r'{\c&HFFFFFF&}') if q == j else clean(x[2]) for q, x in enumerate(g)))
     open(path, 'w', encoding='utf-8').write('\n'.join(o) + '\n')
-def finish(raw, words, out, vertical, kind, hook, work, seed):
+def finish(raw, words, out, vertical, kind, hook, work, seed, voice=None):
     dur = length(raw); ass = f'{work}/c.ass'; captions(words, vertical, hook, ass)
     talk = sum(b - a for a, b, _ in words) / dur; music = sorted(glob.glob('assets/music/*.mp3'))
     vf = f"[0:v]ass={ass}:fontsdir={os.path.dirname(FONT)}[v]"; end = f'afade=t=out:st={max(0, dur - 1):.2f}:d=1,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]'; extra = []
-    if kind == 'gaming' or not music: au = f'[0:a]{end}'
+    if voice:                                           # the game gets quieter while the voice speaks
+        extra = ['-i', voice]; au = f'[1:a]aformat=channel_layouts=stereo,asplit[k][s];[0:a]loudnorm=I=-20:TP=-2,aresample=48000[g];[g][k]sidechaincompress=threshold=0.02:ratio=9:attack=15:release=350[o];[o][s]amix=inputs=2:duration=first:normalize=0,{end}'
+    elif kind == 'gaming' or not music: au = f'[0:a]{end}'
     else:
         extra = ['-stream_loop', -1, '-i', random.Random(seed).choice(music)]
         # an event clip without talking gets music instead of the songs playing in the hall
