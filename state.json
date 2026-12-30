@@ -77,28 +77,16 @@
   "4698c54248": {
    "kind": "gaming",
    "shorts": [
-    "tERUW3Z6jiw"
+    "jshGIAwyAqo"
    ],
    "files": [
     "4698c54248"
    ],
-   "plan": [
-    [
-     [
-      0,
-      52.6,
-      91.7
-     ]
-    ],
-    [
-     [
-      0,
-      0,
-      40.9
-     ]
-    ]
+   "max": 1,
+   "kills": [
+    6
    ],
-   "max": 2
+   "dead": "6 kill wali Short ban chuki, raw rakhi hai"
   }
  },
  "last_kind": "gaming"
