@@ -3,7 +3,7 @@
 EVV videos is a private tool used only by the owner of the YouTube channel "Empty Vloggers & Vlogs". It is not offered to anyone else.
 
 **What it accesses**
-- Google Drive (read only): lists and downloads video recordings from one folder chosen by the owner.
+- Google Drive: lists and downloads video recordings from one folder chosen by the owner, and moves a recording to the Drive trash after its videos are on YouTube. Nothing else in Drive is changed.
 - YouTube: uploads the edited videos and thumbnails to the owner's channel, and reads the channel's own upload list to avoid duplicates.
 
 **How it is used**
