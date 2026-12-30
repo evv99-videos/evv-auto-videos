@@ -267,13 +267,17 @@ def make(slot, u, s, seen):
     else:
         if 'plan' not in st:
             want = {'event': 1, 'gaming': CFG['gaming_shorts_per_recording'], 'vlog': CFG['vlog_shorts_per_vlog']}[u['kind']]
-            st['plan'] = edit.pick_shorts(clips, u['kind'], want, CFG['short_seconds']); st['max'] = len(st['plan']); st['kills'] = list(edit.KILLS); log('kills found:', st['kills'] or 'none')
+            st['plan'] = edit.pick_shorts(clips, u['kind'], want, CFG['short_seconds']); st['max'] = len(st['plan']); st['kills'] = list(edit.KILLS); st['at'] = list(edit.AT); log('kills found:', st['kills'] or 'none')
         if n > len(st['plan']): st['max'] = len(st['shorts']); save(s); return False
         segs = st['plan'][n - 1]
     raw = edit.cut(clips, segs, not long_, WORK); words = edit.listen(raw, CFG['speech_language'])
     m = write_meta(u, long_, edit.frames(raw, WORK, 8 if long_ else 5), ' '.join(w[2] for w in words), 'https://youtu.be/' + st['long'] if not long_ and re.fullmatch(r'[\w-]{11}', st.get('long', '')) else '', kills=(st.get('kills') or [0] * n)[n - 1] if not long_ and len(st.get('plan', [])) == 1 else 0)
-    m['tags'] = m['tags'] + ['evv99', mark]
-    out = f'{OUT}/video.mp4'; edit.finish(raw, words, out, vertical=not long_, kind=u['kind'], hook=m['hook'], work=WORK, seed=mark)
+    m['tags'] = m['tags'] + ['evv99', mark]; spoken = None
+    if u['kind'] == 'gaming' and not long_ and (CFG.get('voice') is True or FORCE and CFG.get('voice') == 'test') and sum(b - a for a, b, _ in words) < .15 * edit.length(raw):      # not over the owner's own live talking
+        try: import voice; spoken = voice.make(sys.modules[__name__], edit, (st.get('at') or [[]] * n)[n - 1], edit.length(raw), mark, WORK, s.get('said', []))
+        except (Exception, SystemExit) as x: log('voice left out:', type(x).__name__)
+        if spoken: words = spoken[1]; s['said'] = (s.get('said', []) + spoken[2])[-24:]
+    out = f'{OUT}/video.mp4'; edit.finish(raw, words, out, vertical=not long_, kind=u['kind'], hook=m['hook'], work=WORK, seed=mark, voice=spoken and spoken[0])
     thumb = edit.thumbnail(raw, m['thumb'], f'{OUT}/thumb.jpg', WORK) if long_ else None
     note = {'hook': '' if long_ else m['hook'], 'raw': u['name']}
     first = s['first_upload'] or now().isoformat()
