@@ -62,6 +62,9 @@ Video channel par **Private** aayegi. Theek lage to kuch aur nahi karna, system 
 - Ek recording 9 GB se chhoti ho. Video ban jaane ke baad Drive se hata sakte ho (vlog ke dono Shorts aur gaming ke teeno Shorts aane ke baad).
 - Cricket match, movie aur film songs mat daalo. Naam me aise shabd ho to system chhod deta hai, par gaana sunkar nahi pehchanta.
 
+## Playlists
+Har Public video apne aap sahi playlist me jati hai (rule: `playlists.json`). Kisi naye topic ki 3 Public videos ho jayein to uski playlist khud banti hai. Jo video aap playlist se hata do, wo dobara nahi judti.
+
 ## Badalna ho to: `config.json`
 `"paused": true` = band. `review_days` = Private wale din. `short_hour` = Short ka time. `short_seconds` = Short ki lambai.
 
