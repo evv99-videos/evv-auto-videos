@@ -40,13 +40,13 @@ def windows(score, dur, length, count):
     return out
 KILLS, AT = [], []                                      # for each Short of the last plan: how many kills, and when they are seen in the finished Short
 def kills(c, fps=4):
-    """When the player gets a kill in Free Fire: the number in the red box at the top right changes, or the gold KNOCKDOWN banner appears."""
-    w, h, bw, bh = 48, 44, 64, 16
-    raw = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', c['path'], '-filter_complex', f'[0:v:0]fps={fps},split[a][b];[a]crop=iw*.024:ih*.035:iw*.910:ih*.005,scale={w}:{h},pad={bw}:{h}[x];[b]crop=iw*.30:ih*.06:iw*.35:ih*.775,scale={bw}:{bh}[y];[x][y]vstack,format=rgb24',
+    """When the player gets a kill in Free Fire: the plate "name Double Takedown" under the badge, the number in the red box at the top right, or the gold KNOCKDOWN banner."""
+    w, h, bw, bh, ph = 48, 44, 96, 16, 12
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', c['path'], '-filter_complex', f'[0:v:0]fps={fps},split=3[a][b][c];[a]crop=iw*.024:ih*.035:iw*.910:ih*.005,scale={w}:{h},pad={bw}:{h}[x];[b]crop=iw*.30:ih*.06:iw*.35:ih*.775,scale={bw}:{bh}[y];[c]crop=iw*.16:ih*.023:iw*.42:ih*.235,scale={bw}:{ph}[z];[x][y][z]vstack=3,format=rgb24',
                           '-f', 'rawvideo', '-'], capture_output=True).stdout
-    size = bw * (h + bh) * 3; n = len(raw) // size
+    size = bw * (h + bh + ph) * 3; n = len(raw) // size
     if n < fps * 6: return []
-    f = np.frombuffer(raw[:n * size], np.uint8).reshape(n, h + bh, bw, 3).astype(np.int16); box, bar = f[:, :h, :w], f[:, h:]; found = []
+    f = np.frombuffer(raw[:n * size], np.uint8).reshape(n, h + bh + ph, bw, 3).astype(np.int16); box, bar, plate = f[:, :h, :w], f[:, h:h + bh], f[:, h + bh:]; found = []
     white = box.min(3) > 165; back = ~white; many = np.maximum(back.sum((1, 2)), 1); red = ((box[..., 0] - box[..., 1]) * back).sum((1, 2)) / many
     share = white.mean((1, 2)); good = (red > 45) & (share > .03) & (share < .45); diff = np.zeros(n)
     for i in range(fps, n - fps):
@@ -64,9 +64,15 @@ def kills(c, fps=4):
             if 2 <= j - i <= fps * 4: found.append(i / fps)      # a yellow wall stays longer than a banner
             i = j
         i += 1
+    r, g, b = plate[..., 0], plate[..., 1], plate[..., 2]; dark = (plate.max(3) < 95).mean((1, 2)); left = int(bw * .55); part = left / bw
+    name = ((b > 110) & (b - r > 50) & (g - r > 25))[:, :, :left].mean((1, 2)) * part; title = (plate.min(3) > 140)[:, :, int(bw * .4):].mean((1, 2)) * .6
+    on = (dark > .4) & (name > .07) & (name < .3) & (title > .03); plates = [i / fps for i in range(1, n - 1) if on[i] and on[i + 1] and not on[i - 1]]
+    plates = [t for i, t in enumerate(plates) if not i or t - plates[i - 1] > 1]
+    if len(plates) > 1:                                 # the first kill has no plate; a change of the number after the last plate is the player's own death
+        found = [t for t in found if t < plates[-1] and all(abs(t - x) > 1.6 for x in plates)] + plates
     out = []
     for t in sorted(found):
-        if not out or t - out[-1] > 1.2: out.append(t)
+        if not out or t - out[-1] > (.9 if t in plates else 1.2): out.append(t)
     return out
 def kill_cuts(clips, limit=56, most=9):
     """One Short per nine kills, each kill with the seconds that lead to it."""
