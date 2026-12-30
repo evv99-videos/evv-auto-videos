@@ -38,8 +38,55 @@ def windows(score, dur, length, count):
         if all(b <= x or a >= y for x, y in out): out.append((a, b))
         s[max(0, int((p - length * .5) / STEP)):int((p + length * .5) / STEP) + 1] = 0
     return out
+KILLS = []                                              # kills in each Short of the last plan, 0 = not known
+def kills(c, fps=4):
+    """When the player gets a kill in Free Fire: the number in the red box at the top right changes, or the gold KNOCKDOWN banner appears."""
+    w, h, bw, bh = 48, 44, 64, 16
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', c['path'], '-filter_complex', f'[0:v:0]fps={fps},split[a][b];[a]crop=iw*.024:ih*.035:iw*.910:ih*.005,scale={w}:{h},pad={bw}:{h}[x];[b]crop=iw*.30:ih*.06:iw*.35:ih*.775,scale={bw}:{bh}[y];[x][y]vstack,format=rgb24',
+                          '-f', 'rawvideo', '-'], capture_output=True).stdout
+    size = bw * (h + bh) * 3; n = len(raw) // size
+    if n < fps * 6: return []
+    f = np.frombuffer(raw[:n * size], np.uint8).reshape(n, h + bh, bw, 3).astype(np.int16); box, bar = f[:, :h, :w], f[:, h:]; found = []
+    white = box.min(3) > 165; back = ~white; many = np.maximum(back.sum((1, 2)), 1); red = ((box[..., 0] - box[..., 1]) * back).sum((1, 2)) / many
+    share = white.mean((1, 2)); good = (red > 45) & (share > .03) & (share < .45); diff = np.zeros(n)
+    for i in range(fps, n - fps):
+        a, b = good[i - fps:i], good[i:i + fps]
+        if a.sum() >= fps - 1 and b.sum() >= fps - 1:
+            p, q = white[i - fps:i][a].mean(0) > .5, white[i:i + fps][b].mean(0) > .5; diff[i] = (p ^ q).sum() / max(1, (p | q).sum())
+    calm = np.median(diff[diff > 0]) if (diff > 0).any() else 0; floor = max(.16, min(.38, calm * 4))      # 5 and 6 look alike, so the limit follows the noise of this video
+    while diff.max() > floor:
+        i = int(diff.argmax()); found.append(i / fps); diff[max(0, i - fps):i + fps + 1] = 0
+    gold = ((bar[..., 0] > 190) & (bar[..., 1] > 130) & (bar[..., 2] < 110)).mean((1, 2)); on = gold > .28; i = 0
+    while i < n:
+        if on[i]:
+            j = i
+            while j < n and on[j]: j += 1
+            if 2 <= j - i <= fps * 4: found.append(i / fps)      # a yellow wall stays longer than a banner
+            i = j
+        i += 1
+    out = []
+    for t in sorted(found):
+        if not out or t - out[-1] > 1.2: out.append(t)
+    return out
+def kill_cuts(clips, limit=56, most=9):
+    """One Short per nine kills, each kill with the seconds that lead to it."""
+    out = []
+    for i, c in enumerate(clips):
+        ks = kills(c); parts = -(-len(ks) // most)
+        for g in ([list(x) for x in np.array_split(ks, parts)] if ks else []):
+            per = min(16 if len(g) == 1 else 11, limit / len(g)); lead = min(per * .74, per - 1.3); segs = []
+            for t in g:
+                a, b = max(0, t - lead), min(c['dur'], t + per - lead)
+                if segs and a <= segs[-1][2] + .3: segs[-1] = (i, segs[-1][1], round(float(b), 2))
+                else: segs.append((i, round(float(a), 2), round(float(b), 2)))
+            out.append((len(g), segs))
+    return out
 def pick_shorts(clips, kind, want, length):
     """A list of Shorts, each a list of (clip number, from, to)."""
+    KILLS.clear()
+    if kind == 'gaming':
+        best = kill_cuts(clips)[:want]
+        if best and sum(b - a for _, a, b in best[0][1]) >= 8: KILLS.extend(k for k, _ in best); return [s for _, s in best]
     if kind == 'event' or (len(clips) > 1 and kind != 'gaming' and sum(c['dur'] for c in clips) < 40): return [montage(clips, length)]
     cand = []
     for i, c in enumerate(clips):
