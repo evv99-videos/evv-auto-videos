@@ -10,6 +10,7 @@
   "speech_language": "hi",
   "skip_words": ["cricket", "ipl", "wpl", "t20", "movie", "full song"],
   "gaming_name": "Maharaj1_YT",
+  "voice": "test",
   "trash_raw": true,
   "paused": false
 }
