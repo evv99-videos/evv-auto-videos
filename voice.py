@@ -28,22 +28,24 @@ def script(at, dur, seed, used=()):
     for k, t in enumerate(at):
         gap = t - (at[k - 1] if k else 0)
         if k == 0 and gap > 3.2: out.append(('intro', k, take('intro')))
-        if (k == 0 and gap > 5.8) or (k and gap > 6 and k % 2 == 0): out.append(('build', k, take('build', k)))
+        if (k == 0 and gap > 5.8) or (k and gap > (6 if k % 2 == 0 else 8)): out.append(('build', k, take('build', k)))
         if k < n - 1:
             if at[k + 1] - t > 2.2: out.append(('kill', k, take('kill', k)))
-        else: out.append(('end', k, take('end')) if n > 1 and n < len(COUNT) else ('kill', k, take('kill', k)))
+        elif 1 < n < len(COUNT): out += [('end', k, take('end')), ('short', k, 'पूरे {n} किल भाई!')]      # the short one is for when the long one has no room
+        else: out.append(('kill', k, take('kill', k)))
     return [(w, k, x.replace('{n}', COUNT[n] if n < len(COUNT) else '')) for w, k, x in out], said
 def place(items, at, dur):
     """Start time and speed of every line: (path, start, tempo, text, length). A line that has no room is left out."""
-    out, cur = [], .2
+    out, cur, ended = [], .2, False
     for (what, k, text), path, d in items:
         t = at[k]
+        if what == 'short' and ended: continue
         if what == 'intro': a, end = cur, t - .2
         elif what == 'build': a, end = max(cur + .15, t - .5 - d), t + .1
         else: a, end = max(cur + .1, t + .25), (at[k + 1] - .4 if k + 1 < len(at) else dur - .15)
         tempo = min(1.22, max(1, d / max(.1, end - a)))
         if d / tempo > end - a + .05: continue
-        out.append((path, round(a, 2), round(tempo, 3), text, round(d / tempo, 2))); cur = a + d / tempo
+        out.append((path, round(a, 2), round(tempo, 3), text, round(d / tempo, 2))); cur = a + d / tempo; ended = what == 'end'
     return out
 def good(path, text, listen):
     """Said clearly? The words heard must be close to the words written."""
