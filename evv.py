@@ -274,7 +274,8 @@ def make(slot, u, s, seen):
     m = write_meta(u, long_, edit.frames(raw, WORK, 8 if long_ else 5), ' '.join(w[2] for w in words), 'https://youtu.be/' + st['long'] if not long_ and re.fullmatch(r'[\w-]{11}', st.get('long', '')) else '', kills=(st.get('kills') or [0] * n)[n - 1] if not long_ and len(st.get('plan', [])) == 1 else 0)
     m['tags'] = m['tags'] + ['evv99', mark]; spoken = None
     if u['kind'] == 'gaming' and not long_ and (CFG.get('voice') is True or FORCE and CFG.get('voice') == 'test') and sum(b - a for a, b, _ in words) < .15 * edit.length(raw):      # not over the owner's own live talking
-        try: import voice; spoken = voice.make(sys.modules[__name__], edit, (st.get('at') or [[]] * n)[n - 1], edit.length(raw), mark, WORK, s.get('said', []))
+        at = (st.get('at') or [[]] * n)[n - 1]; told = {int(x) for x in re.findall(r'(\d+)\s*(?:kill|frag)', u['name'].lower())}
+        try: import voice; spoken = voice.make(sys.modules[__name__], edit, at, edit.length(raw), mark, WORK, s.get('said', []), sure=not told or told == {len(at)})
         except (Exception, SystemExit) as x: log('voice left out:', type(x).__name__)
         if spoken: words = spoken[1]; s['said'] = (s.get('said', []) + spoken[2])[-24:]
     out = f'{OUT}/video.mp4'; edit.finish(raw, words, out, vertical=not long_, kind=u['kind'], hook=m['hook'], work=WORK, seed=mark, voice=spoken and spoken[0])
