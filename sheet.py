@@ -62,6 +62,9 @@ def sync(api, groq, extra=None):
         if n >= 3: break
         if not r[16] and int(r[9] or 0) < 80 and r[4] != 'Hata di gayi': n += 1 if suggest(r, groq) else 3
     put(api, i, f'Videos!A1:T{len(rows) + 1}', [HEAD] + rows, 'RAW'); V = 'Videos!'
+    tab = next(x['properties']['sheetId'] for x in ok(api('GET', f'{SHEETS}/{i}', D, params={'fields': 'sheets.properties(sheetId,title)'}))['sheets'] if x['properties']['title'] == 'Videos')
+    ok(api('POST', f'{SHEETS}/{i}:batchUpdate', D, json={'requests': [{'updateDimensionProperties': {'range': {'sheetId': tab, 'dimension': 'ROWS', 'startIndex': 0, 'endIndex': len(rows) + 1}, 'properties': {'pixelSize': 26}, 'fields': 'pixelSize'}},      # long descriptions must not stretch the rows
+        {'repeatCell': {'range': {'sheetId': 77, 'startColumnIndex': 1, 'endColumnIndex': 2}, 'cell': {'userEnteredFormat': {'horizontalAlignment': 'LEFT', 'wrapStrategy': 'WRAP'}}, 'fields': 'userEnteredFormat(horizontalAlignment,wrapStrategy)'}}]}))
     put(api, i, 'Summary!A1:B12', [['EVV channel', 'Abhi ki sthiti'], ['Aakhri update', dt.datetime.now(IST).strftime('%d %b %Y, %I:%M %p')], ['Kul videos', f'=COUNTA({V}C2:C)-COUNTIF({V}E2:E,"Hata di gayi")'], ['Public', f'=COUNTIF({V}E2:E,"Public")'], ['Private', f'=COUNTIF({V}E2:E,"Private")'], ['System ne banayi', f'=COUNTIF({V}P2:P,"Auto")'],
         ['Kul views', f'=SUM({V}F2:F)'], ['Average SEO score', f'=IFERROR(ROUND(AVERAGE({V}J2:J)),0)'], ['SEO score 50 se kam', f'=COUNTIF({V}J2:J,"<50")'], ['Sabse zyada views wali video', f'=IFERROR(INDEX({V}B2:B,MATCH(MAX({V}F2:F),{V}F2:F,0)),"")'],
         ['SEO score kaise banta hai', 'Title 20 + description 20 + tags 20 + keyword description me 15 + keyword tags me 15 + hashtags 10. Ye hamari checklist hai, YouTube ka number nahi.'], ['Sheet kaise chalti hai', 'Sirf "Meri note" column me likho. Baaki columns system khud badalta hai.']], 'USER_ENTERED')
