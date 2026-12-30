@@ -40,13 +40,14 @@ def windows(score, dur, length, count):
     return out
 KILLS, AT = [], []                                      # for each Short of the last plan: how many kills, and when they are seen in the finished Short
 def kills(c, fps=4):
-    """When the player gets a kill in Free Fire: the plate "name Double Takedown" under the badge, the number in the red box at the top right, or the gold KNOCKDOWN banner."""
-    w, h, bw, bh, ph = 48, 44, 96, 16, 12
-    raw = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', c['path'], '-filter_complex', f'[0:v:0]fps={fps},split=3[a][b][c];[a]crop=iw*.024:ih*.035:iw*.910:ih*.005,scale={w}:{h},pad={bw}:{h}[x];[b]crop=iw*.30:ih*.06:iw*.35:ih*.775,scale={bw}:{bh}[y];[c]crop=iw*.16:ih*.023:iw*.42:ih*.235,scale={bw}:{ph}[z];[x][y][z]vstack=3,format=rgb24',
+    """When the player gets a kill in Free Fire: the orange helmet badge in the upper middle, which only the player's own kills bring. Recordings without it: the number in the red box at the top right, or the gold KNOCKDOWN banner.
+    Also notes the purple title cards of the game's own highlight videos in c['cards']."""
+    w, h, bw, bh, ph = 48, 44, 96, 16, 32
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', c['path'], '-filter_complex', f'[0:v:0]fps={fps},split=4[a][b][c][e];[a]crop=iw*.024:ih*.035:iw*.910:ih*.005,scale={w}:{h},pad={bw}:{h}[x];[b]crop=iw*.30:ih*.06:iw*.35:ih*.775,scale={bw}:{bh}[y];[c]crop=iw*.056:ih*.115:iw*.472:ih*.125,scale={ph}:{ph}[p];[e]scale={ph}:{ph}[q];[p][q]hstack,pad={bw}:{ph}[z];[x][y][z]vstack=3,format=rgb24',
                           '-f', 'rawvideo', '-'], capture_output=True).stdout
     size = bw * (h + bh + ph) * 3; n = len(raw) // size
     if n < fps * 6: return []
-    f = np.frombuffer(raw[:n * size], np.uint8).reshape(n, h + bh + ph, bw, 3).astype(np.int16); box, bar, plate = f[:, :h, :w], f[:, h:h + bh], f[:, h + bh:]; found = []
+    f = np.frombuffer(raw[:n * size], np.uint8).reshape(n, h + bh + ph, bw, 3).astype(np.int16); box, bar, badge, whole = f[:, :h, :w], f[:, h:h + bh], f[:, h + bh:, :ph], f[:, h + bh:, ph:2 * ph]; found = []
     white = box.min(3) > 165; back = ~white; many = np.maximum(back.sum((1, 2)), 1); red = ((box[..., 0] - box[..., 1]) * back).sum((1, 2)) / many
     share = white.mean((1, 2)); good = (red > 45) & (share > .03) & (share < .45); diff = np.zeros(n)
     for i in range(fps, n - fps):
@@ -64,15 +65,25 @@ def kills(c, fps=4):
             if 2 <= j - i <= fps * 4: found.append(i / fps)      # a yellow wall stays longer than a banner
             i = j
         i += 1
-    r, g, b = plate[..., 0], plate[..., 1], plate[..., 2]; dark = (plate.max(3) < 95).mean((1, 2)); left = int(bw * .55); part = left / bw
-    name = ((b > 110) & (b - r > 50) & (g - r > 25))[:, :, :left].mean((1, 2)) * part; title = (plate.min(3) > 140)[:, :, int(bw * .4):].mean((1, 2)) * .6
-    on = (dark > .4) & (name > .07) & (name < .3) & (title > .03); plates = [i / fps for i in range(1, n - 1) if on[i] and on[i + 1] and not on[i - 1]]
-    plates = [t for i, t in enumerate(plates) if not i or t - plates[i - 1] > 1]
-    if len(plates) > 1:                                 # the first kill has no plate; a change of the number after the last plate is the player's own death
-        found = [t for t in found if t < plates[-1] and all(abs(t - x) > 1.6 for x in plates)] + plates
+    r, g, b = badge[..., 0], badge[..., 1], badge[..., 2]; part = lambda m: m.mean((1, 2)); white = badge.min(3) > 195
+    orange, gold = part((r > 185) & (g > 45) & (g < 155) & (b < 115) & (r - g > 70)), part((r > 180) & (g >= 140) & (b < 100)); same = np.zeros(n)
+    same[1:] = (white[1:] & white[:-1]).sum((1, 2)) / np.maximum(1, (white[1:] | white[:-1]).sum((1, 2)))      # the badge stands still, the game behind it moves
+    on = (orange > .018) & (orange < .1) & (gold < .03) & (part(white) > .1) & (part(white) < .3) & (part(badge.max(3) < 75) > .09); on = on & ((same > .55) | np.append(same[1:] > .55, False)); own = []; last = -9
+    for i in range(1, n):
+        if on[i] and (on[i - 1] or i + 1 < n and on[i + 1]):
+            if i - last > 2: own.append(i / fps)
+            last = i
+    r, g, b = whole[..., 0], whole[..., 1], whole[..., 2]; card = np.append(part((b - g > 45) & (r - g > 15) & (g < 90)) > .45, False); c['cards'] = []; i = 0
+    while i < n:
+        if card[i]:
+            j = i
+            while card[j]: j += 1
+            c['cards'].append(((i - 1) / fps, (j + 1) / fps)); i = j
+        i += 1
+    if own: found = own
     out = []
     for t in sorted(found):
-        if not out or t - out[-1] > (.9 if t in plates else 1.2): out.append(t)
+        if not out or t - out[-1] > (.6 if own else 1.2): out.append(t)
     return out
 def kill_cuts(clips, limit=56, most=9):
     """One Short per nine kills, each kill with the seconds that lead to it."""
@@ -82,10 +93,10 @@ def kill_cuts(clips, limit=56, most=9):
         for g in ([list(x) for x in np.array_split(ks, parts)] if ks else []):
             per = min(16 if len(g) == 1 else 11, limit / len(g)); lead = min(per * .74, per - 1.3); segs = []
             for t in g:
-                a, b = max(0, t - lead), min(c['dur'], t + per - lead)
+                a, b = max([0, t - lead] + [y for x, y in c.get('cards', []) if y <= t]), min([c['dur'], t + per - lead] + [x for x, y in c.get('cards', []) if x > t])      # no title cards
                 if segs and a <= segs[-1][2] + .3: segs[-1] = (i, segs[-1][1], round(float(b), 2))
                 else: segs.append((i, round(float(a), 2), round(float(b), 2)))
-            i0, a0, b0 = segs[-1]; segs[-1] = (i0, a0, round(float(min(c['dur'], b0 + 4)), 2))      # room for the last words
+            i0, a0, b0 = segs[-1]; segs[-1] = (i0, a0, round(float(min([c['dur'], b0 + 4] + [x for x, y in c.get('cards', []) if x > g[-1]])), 2))      # room for the last words
             at, x, left = [], 0, list(g)
             for _, a, b in segs:
                 while left and left[0] <= b: at.append(round(float(x + left.pop(0) - a), 2))
