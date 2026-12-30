@@ -19,7 +19,7 @@ def sample(evv, work):
     if not r.ok: return None
     open(f'{work}/own.bin', 'wb').write(r.content)
     subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', f'{work}/own.bin', '-vn', '-ac', '1', '-ar', str(RATE), '-af', 'highpass=f=80,silenceremove=1:0:-40dB,loudnorm=I=-18', '-t', '25', f'{work}/own.wav'], check=True); return f'{work}/own.wav'
-def script(at, dur, seed, used=()):
+def script(at, dur, seed, used=(), sure=True):
     """[(what, kill number, text)] in the order they are said. Lines of the last videos are not taken again while others are left."""
     bank = json.load(open('voice-lines.json', encoding='utf-8')); rnd = random.Random(seed); n = len(at)
     def take(what, k=1):
@@ -32,6 +32,7 @@ def script(at, dur, seed, used=()):
         if (k == 0 and gap > 5.8) or (k and gap > (6 if k % 2 == 0 else 8)): out.append(('build', k, take('build', k)))
         if k < n - 1:
             if at[k + 1] - t > 2.2: out.append(('kill', k, take('kill', k)))
+        elif not sure: out.append(('end', k, take('bye')))      # the count is not certain, so it is not said
         elif 1 < n < len(COUNT): out += [('end', k, take('end')), ('short', k, 'पूरे {n} किल भाई!')]      # the short one is for when the long one has no room
         else: out.append(('kill', k, take('kill', k)))
     return [(w, k, x.replace('{n}', COUNT[n] if n < len(COUNT) else '')) for w, k, x in out], said
@@ -59,12 +60,12 @@ def ready():
     if os.path.exists(PY): return
     subprocess.run([sys.executable, '-m', 'venv', ENV], check=True); pip = [PY, '-m', 'pip', 'install', '-q']
     subprocess.run(pip + ['torch==2.6.0', 'torchaudio==2.6.0', '--index-url', 'https://download.pytorch.org/whl/cpu'], check=True); subprocess.run(pip + ['chatterbox-tts==0.1.7', 'setuptools<81', 'soundfile'], check=True)
-def make(evv, edit, at, dur, seed, work, used=()):
+def make(evv, edit, at, dur, seed, work, used=(), sure=True):
     """Returns (voice track, words for the captions, lines used), or None."""
     if not at: return None
     ref = sample(evv, work)
     if not ref: evv.log('voice: no sample in Drive'); return None
-    ready(); lines, said = script(at, dur, seed, used); d = f'{work}/voice'; os.makedirs(d, exist_ok=True); ok = {}
+    ready(); lines, said = script(at, dur, seed, used, sure); d = f'{work}/voice'; os.makedirs(d, exist_ok=True); ok = {}
     for turn in range(3):                               # an unclear line gets two more tries
         todo = [i for i in range(len(lines)) if i not in ok]
         if not todo: break
