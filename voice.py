@@ -3,13 +3,14 @@ Runs in two parts: evv.py plans, checks and places the lines; `voice.py speak` m
 import difflib, json, os, random, re, subprocess, sys
 RATE = 24000; ENV = os.path.expanduser('~/tts'); PY = ENV + '/bin/python'
 COUNT = ['', 'एक', 'दो', 'तीन', 'चार', 'पांच', 'छह', 'सात', 'आठ', 'नौ']
+MOOD = {'intro': (.5, .45), 'build': (.65, .4), 'kill': (.8, .35), 'end': (.65, .4), 'short': (.75, .35)}      # (feeling, pace): calm at first, loudest at the kill
 def speak(job):
     import torch, soundfile as sf
     load = torch.load; torch.load = lambda *a, **k: load(*a, **{**k, 'map_location': 'cpu'})
     from chatterbox.mtl_tts import ChatterboxMultilingualTTS
     j = json.load(open(job, encoding='utf-8')); m = ChatterboxMultilingualTTS.from_pretrained(device=torch.device('cpu')); m.prepare_conditionals(j['ref'], exaggeration=.6)
-    for path, text, seed in j['lines']:
-        torch.manual_seed(seed); a = m.generate(text, language_id='hi', exaggeration=.6, cfg_weight=.4, temperature=.8).squeeze().cpu().numpy(); sf.write(path, a, m.sr)
+    for path, text, seed, (feel, pace) in j['lines']:
+        torch.manual_seed(seed); a = m.generate(text, language_id='hi', exaggeration=feel, cfg_weight=pace, temperature=.85).squeeze().cpu().numpy(); sf.write(path, a, m.sr)
 def sample(evv, work):
     root = os.environ['DRIVE_FOLDER_ID'].strip().split('folders/')[-1].split('?')[0]
     f = next((f for f in evv.children(root) if re.search('awaaz|voice', f['name'].lower()) and f['mimeType'].split('/')[0] in ('audio', 'video')), None)
@@ -67,7 +68,7 @@ def make(evv, edit, at, dur, seed, work, used=()):
     for turn in range(3):                               # an unclear line gets two more tries
         todo = [i for i in range(len(lines)) if i not in ok]
         if not todo: break
-        json.dump({'ref': ref, 'lines': [(f'{d}/{i}-{turn}.wav', lines[i][2], 7 + turn * 100 + i) for i in todo]}, open(f'{d}/job.json', 'w', encoding='utf-8'))
+        json.dump({'ref': ref, 'lines': [(f'{d}/{i}-{turn}.wav', lines[i][2], 7 + turn * 100 + i, MOOD[lines[i][0]]) for i in todo]}, open(f'{d}/job.json', 'w', encoding='utf-8'))
         r = subprocess.run([PY, os.path.abspath(__file__), 'speak', f'{d}/job.json'], capture_output=True, text=True, timeout=2400)
         if r.returncode: evv.log('voice tool:', r.stderr.strip().splitlines()[-1][:200] if r.stderr.strip() else r.returncode); break
         for i in todo:
