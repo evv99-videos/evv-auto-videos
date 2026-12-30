@@ -54,7 +54,7 @@ jobs:
         if: steps.gate.outputs.due == 'true'
         with:
           path: ~/.cache/huggingface
-          key: whisper-large-v3-turbo
+          key: models-2
       - name: Install tools
         if: steps.gate.outputs.due == 'true'
         run: |
