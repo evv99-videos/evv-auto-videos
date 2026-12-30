@@ -15,11 +15,12 @@ def seo(title, desc, tags):
              (15, sum(w in low[:200] for w in words) >= min(2, len(words) or 9), 'title ke shabd description ki shuruaat me lao'), (15, any(sum(w in t.lower() for w in words) >= min(2, len(words) or 9) for t in tags), 'title wala keyword tags me daalo'),
              (10, 1 <= hashes <= 8, '3 se 5 hashtags rakho')]
     return sum(p for p, good, _ in tests if good), '; '.join(t for _, good, t in tests if not good) or 'Sab theek'
-def videos(api):
+def videos(api, new=()):
     pl = ok(api('GET', '/youtube/v3/channels', Y, params={'part': 'id,contentDetails', 'mine': 'true'}))['items'][0]['contentDetails']['relatedPlaylists']['uploads']; ids, page = [], None
     while len(ids) < 1000:
         r = ok(api('GET', '/youtube/v3/playlistItems', Y, params={'part': 'contentDetails', 'playlistId': pl, 'maxResults': 50, 'pageToken': page})); ids += [x['contentDetails']['videoId'] for x in r.get('items', [])]; page = r.get('nextPageToken')
         if not page: break
+    ids = [x for x in new if x not in ids] + ids            # YouTube lists a fresh upload only after a while
     return [v for i in range(0, len(ids), 50) for v in ok(api('GET', '/youtube/v3/videos', Y, params={'part': 'snippet,status,statistics,contentDetails,liveStreamingDetails', 'id': ','.join(ids[i:i + 50])})).get('items', [])]
 def row(v, old, extra):
     s, n = v['snippet'], v.get('statistics', {}); h, m, x = (int(a or 0) for a in (re.fullmatch(r'P(?:\d+D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?', v.get('contentDetails', {}).get('duration', 'PT0S')) or [0, 0, 0, 0]).groups()) if v.get('contentDetails') else (0, 0, 0)
@@ -78,7 +79,7 @@ def put(api, i, where, rows, how): ok(api('PUT', f'{SHEETS}/{i}/values/{where}',
 def sync(api, groq, extra=None):
     i = book(api); extra = extra or {}; old = {}
     read = lambda: {r[2].split('/')[-1]: r for r in ok(api('GET', f'{SHEETS}/{i}/values/Videos!A2:V', D)).get('values', []) if len(r) > 2}
-    old = read(); vs = videos(api); seen = {k: (r + [''] * len(HEAD))[:len(HEAD)] for k, r in old.items()}; done = apply(api, vs, old)
+    old = read(); vs = videos(api, extra); seen = {k: (r + [''] * len(HEAD))[:len(HEAD)] for k, r in old.items()}; done = apply(api, vs, old)
     rows = [row(v, old.get(v['id'], []), extra.get(v['id'], {})) for v in vs]; live = {r[2].split('/')[-1] for r in rows}
     for k, r in old.items():
         if k not in live: r = r + [''] * (len(HEAD) - len(r)); r[4] = 'Hata di gayi'; rows.append(r)
