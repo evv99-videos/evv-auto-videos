@@ -9,6 +9,9 @@ on:
         type: choice
         options: [short, long]
         default: short
+      clip:
+        description: "Kisi khaas clip ke naam ka hissa (khaali = apne aap)"
+        default: ""
 permissions:
   contents: write
 concurrency:
@@ -27,6 +30,7 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       FORCE: ${{ github.event.inputs.make }}
+      CLIP: ${{ github.event.inputs.clip }}
     steps:
       - uses: actions/checkout@v4
         with:
