@@ -51,7 +51,7 @@ def own_kills(badge, plate, fps):
     hits = [x for x in hits if s[x].max() > .7 or len(x) > 1]; names = []; SKY.clear()
     for x in hits:
         q = np.median(plate[x], 0); dim = np.convolve((q.max(2) < 120).mean(0) > .3, np.ones(15), 'same') > 9; e = q[..., 2] - q[..., 0]; sky = float(np.median(e[:, dim])) if dim.any() else 0; SKY.append(round(sky)); e = np.maximum(e - 25, 0) * dim; cols = np.where((e > 25).sum(0) > 2)[0]
-        if sky > 36 or np.median(low[x]) > 2 or dim.sum() < 60 or len(cols) < 40: names.append(None); continue      # not readable, for example in front of a blue sky: the kill stays
+        if sky > 48 or np.median(low[x]) > 2 or dim.sum() < 60 or len(cols) < 40: names.append(None); continue      # not readable, for example in front of a blue sky: the kill stays
         e = np.pad(e[:, cols[0]:], ((3, 3), (17, cols[0] + 17)))[:, :121]; e = sum(np.roll(e, (u, d), (0, 1)) for u in (-1, 0, 1) for d in (-1, 0, 1)); names.append(e[:, :118])      # the first letters are enough
     def alike(a, b): b = b - b.mean(1, keepdims=True); return max(float((x * b).sum() / (np.linalg.norm(x) * np.linalg.norm(b) + 1)) for d in range(-16, 17) for u in (-1, 0, 1) for x in [np.roll(a, (u, d), (0, 1)) - a.mean(1)[np.clip(np.arange(len(a)) - u, 0, len(a) - 1), None]])
     votes = [-1 if a is None else sum(b is not None and alike(a, b) > .72 for b in names) for a in names]
