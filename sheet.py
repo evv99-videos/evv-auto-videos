@@ -59,6 +59,7 @@ def apply(api, vs, old):
         if not a.ok: r[20] = f'Nahi hua ({a.status_code}), dobara YES likho'; continue
         if word == 'YES': r[21] = r[21] or json.dumps({'title': s['title'], 'description': s.get('description', ''), 'tags': [t for t in s.get('tags', []) if t not in marks]}, ensure_ascii=False)
         r[20] = ('Ho gaya ' if word == 'YES' else 'Wapas kiya ') + now; v['snippet'] = {**s, **body}
+    return n
 def book(api):
     root = os.environ['DRIVE_FOLDER_ID'].strip().split('folders/')[-1].split('?')[0]
     f = ok(api('GET', '/drive/v3/files', D, params={'q': f"'{root}' in parents and name='EVV Videos' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false", 'fields': 'files(id)'}))['files']
@@ -77,20 +78,24 @@ def put(api, i, where, rows, how): ok(api('PUT', f'{SHEETS}/{i}/values/{where}',
 def sync(api, groq, extra=None):
     i = book(api); extra = extra or {}; old = {}
     read = lambda: {r[2].split('/')[-1]: r for r in ok(api('GET', f'{SHEETS}/{i}/values/Videos!A2:V', D)).get('values', []) if len(r) > 2}
-    old = read(); vs = videos(api); seen = {k: (r + [''] * len(HEAD))[:len(HEAD)] for k, r in old.items()}; apply(api, vs, old)
+    old = read(); vs = videos(api); seen = {k: (r + [''] * len(HEAD))[:len(HEAD)] for k, r in old.items()}; done = apply(api, vs, old)
     rows = [row(v, old.get(v['id'], []), extra.get(v['id'], {})) for v in vs]; live = {r[2].split('/')[-1] for r in rows}
     for k, r in old.items():
         if k not in live: r = r + [''] * (len(HEAD) - len(r)); r[4] = 'Hata di gayi'; rows.append(r)
     rows.sort(key=lambda r: r[0], reverse=True); n = 0
+    def save():
+        fresh = read()                                  # what was typed in the sheet during this run stays
+        for r in rows:
+            k = r[2].split('/')[-1]; f = (fresh.get(k, []) + [''] * len(HEAD))[:len(HEAD)]
+            for c in (16, 17, 18, 19, 20):
+                if k in fresh and k in seen and f[c] != seen[k][c]: r[c] = f[c]
+            seen[k] = list(r)
+        put(api, i, f'Videos!A1:V{len(rows) + 1}', [HEAD] + rows, 'RAW')
+    if done: save()                                     # the backup of the old text must be safe before anything else
     for r in rows:                                      # a few ideas per run, so that the free limit stays for new videos
         if n >= 3: break
         if not r[16] and int(r[9] or 0) < 80 and r[4] != 'Hata di gayi': n += 1 if suggest(r, groq) else 3
-    fresh = read()                                      # what was typed in the sheet during this run stays
-    for r in rows:
-        k = r[2].split('/')[-1]; f = (fresh.get(k, []) + [''] * len(HEAD))[:len(HEAD)]
-        for c in (16, 17, 18, 19, 20):
-            if k in fresh and k in seen and f[c] != seen[k][c]: r[c] = f[c]
-    put(api, i, f'Videos!A1:V{len(rows) + 1}', [HEAD] + rows, 'RAW'); V = 'Videos!'
+    save(); V = 'Videos!'
     tab = next(x['properties']['sheetId'] for x in ok(api('GET', f'{SHEETS}/{i}', D, params={'fields': 'sheets.properties(sheetId,title)'}))['sheets'] if x['properties']['title'] == 'Videos')
     ok(api('POST', f'{SHEETS}/{i}:batchUpdate', D, json={'requests': [{'updateDimensionProperties': {'range': {'sheetId': tab, 'dimension': 'ROWS', 'startIndex': 0, 'endIndex': len(rows) + 1}, 'properties': {'pixelSize': 26}, 'fields': 'pixelSize'}},
         {'repeatCell': {'range': {'sheetId': tab, 'endRowIndex': 1, 'startColumnIndex': 20, 'endColumnIndex': 22}, 'cell': {'userEnteredFormat': {'backgroundColor': {'red': .1, 'green': .45, 'blue': .3}, 'textFormat': {'bold': True, 'foregroundColor': {'red': 1, 'green': 1, 'blue': 1}}}}, 'fields': 'userEnteredFormat(backgroundColor,textFormat)'}},
