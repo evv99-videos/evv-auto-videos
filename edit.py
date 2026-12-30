@@ -44,19 +44,25 @@ def own_kills(badge, plate, fps):
     """Where the helmet badge is seen. The first kill has it a little lower and without a name; later ones carry the killer's name, so kills of a team mate (seen after the player's own death) are left out."""
     look = np.frombuffer(zlib.decompress(base64.b64decode(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'badge.txt')).read())), np.uint8).reshape(32, 32, 3)[:29].astype(np.float32); yy, xx = np.mgrid[:29, :32]; inside = np.abs(xx - 16) <= 14.5 - .33 * yy
     def flat(x): x = x[:, inside].reshape(len(x), -1).astype(np.float32); x = x - x.mean(1, keepdims=True); return x / (np.linalg.norm(x, axis=1, keepdims=True) + 1)
-    one = flat(look[None])[0]; s = np.max([flat(badge[:, d:d + 29]) @ one for d in range(badge.shape[1] - 28)], 0); s[np.abs(badge - badge.mean((1, 2, 3), keepdims=True)).mean((1, 2, 3)) < 6] = 0; hits, last = [], -9
+    one = flat(look[None])[0]; every = np.array([flat(badge[:, d:d + 29]) @ one for d in range(badge.shape[1] - 28)]); s, low = every.max(0), every.argmax(0); s[np.abs(badge - badge.mean((1, 2, 3), keepdims=True)).mean((1, 2, 3)) < 6] = 0; hits, last = [], -9
     for i in np.where(s > .62)[0]:
         if i - last > 2: hits.append([])
         hits[-1].append(int(i)); last = i
     hits = [x for x in hits if s[x].max() > .7 or len(x) > 1]; names = []
     for x in hits:
         q = np.median(plate[x], 0); dim = np.convolve((q.max(2) < 120).mean(0) > .3, np.ones(15), 'same') > 9; e = np.maximum(q[..., 2] - q[..., 0] - 25, 0) * dim; cols = np.where((e > 25).sum(0) > 2)[0]
-        if dim.sum() < 60 or len(cols) < 40: names.append(None); continue
-        e = np.pad(e[:, cols[0]:], ((3, 3), (5, cols[0] + 5)))[:, :95]; e = sum(np.roll(e, (u, d), (0, 1)) for u in (-1, 0, 1) for d in (-1, 0, 1)); names.append(e[:, :92])      # the first letters are enough
-    def alike(a, b): b = b - b.mean(1, keepdims=True); return max(float((x * b).sum() / (np.linalg.norm(x) * np.linalg.norm(b) + 1)) for d in range(-4, 5) for u in (-1, 0, 1) for x in [np.roll(a, (u, d), (0, 1)) - a.mean(1)[np.clip(np.arange(len(a)) - u, 0, len(a) - 1), None]])
-    votes = [-1 if a is None else sum(b is not None and alike(a, b) > .62 for b in names) for a in names]
+        if np.median(low[x]) > 2 or dim.sum() < 60 or len(cols) < 40: names.append(None); continue
+        e = np.pad(e[:, cols[0]:], ((3, 3), (17, cols[0] + 17)))[:, :121]; e = sum(np.roll(e, (u, d), (0, 1)) for u in (-1, 0, 1) for d in (-1, 0, 1)); names.append(e[:, :118])      # the first letters are enough
+    def alike(a, b): b = b - b.mean(1, keepdims=True); return max(float((x * b).sum() / (np.linalg.norm(x) * np.linalg.norm(b) + 1)) for d in range(-16, 17) for u in (-1, 0, 1) for x in [np.roll(a, (u, d), (0, 1)) - a.mean(1)[np.clip(np.arange(len(a)) - u, 0, len(a) - 1), None]])
+    votes = [-1 if a is None else sum(b is not None and alike(a, b) > .72 for b in names) for a in names]
     SEEN[:] = [(x[0] / fps, round(float(s[x].max()), 2), int(v), [round(float(alike(a, b)), 2) if a is not None and b is not None else None for b in names]) for x, v, a in zip(hits, votes, names)]
-    if votes and max(votes) > 1: me = names[votes.index(max(votes))]; hits = [x for x, a in zip(hits, names) if a is None or alike(a, me) > .5]
+    if votes and max(votes) > 1:                        # the name seen most is the player's
+        me = {votes.index(max(votes))}
+        while True:
+            more = {i for i, a in enumerate(names) if a is not None and i not in me and any(alike(a, names[k]) > .72 for k in me)}
+            if not more: break
+            me |= more
+        hits = [x for i, x in enumerate(hits) if names[i] is None or i in me]
     return [x[0] / fps for x in hits]
 def kills(c, fps=4):
     """When the player gets a kill in Free Fire: the orange helmet badge in the upper middle (its picture is in badge.txt). Recordings without it: the number in the red box at the top right, or the gold KNOCKDOWN banner.
