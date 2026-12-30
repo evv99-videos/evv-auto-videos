@@ -7,7 +7,7 @@ on:
       make:
         description: "Test: abhi ek video banao (hamesha Private upload hogi)"
         type: choice
-        options: [short, long]
+        options: [short, long, check]
         default: short
       clip:
         description: "Kisi khaas clip ke naam ka hissa (khaali = apne aap)"
@@ -29,7 +29,7 @@ jobs:
       DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      FORCE: ${{ github.event.inputs.make }}
+      FORCE: ${{ github.event.inputs.make != 'check' && github.event.inputs.make || '' }}     # check = the normal timed run, now
       CLIP: ${{ github.event.inputs.clip }}
     steps:
       - uses: actions/checkout@v4
