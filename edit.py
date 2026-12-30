@@ -1,5 +1,5 @@
 """Editing: finds the good moments, cuts them, adds captions, hook text and music."""
-import glob, json, os, random, shutil, subprocess
+import base64, glob, json, os, random, shutil, subprocess, zlib
 import numpy as np
 FONT = os.path.abspath('assets/Baloo2.ttf'); STEP = 0.1
 def ff(*a): subprocess.run(['ffmpeg', '-y', '-v', 'error', '-nostdin', *map(str, a)], check=True)
@@ -39,15 +39,33 @@ def windows(score, dur, length, count):
         s[max(0, int((p - length * .5) / STEP)):int((p + length * .5) / STEP) + 1] = 0
     return out
 KILLS, AT = [], []                                      # for each Short of the last plan: how many kills, and when they are seen in the finished Short
+SEEN = []                                               # every badge of the last recording: when, how alike, how many others carry the same name (-1: no name)
+def own_kills(badge, plate, fps):
+    """Where the helmet badge is seen. The first kill has it a little lower and without a name; later ones carry the killer's name, so kills of a team mate (seen after the player's own death) are left out."""
+    look = np.frombuffer(zlib.decompress(base64.b64decode(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'badge.txt')).read())), np.uint8).reshape(32, 32, 3)[:29].astype(np.float32); yy, xx = np.mgrid[:29, :32]; inside = np.abs(xx - 16) <= 14.5 - .33 * yy
+    def flat(x): x = x[:, inside].reshape(len(x), -1).astype(np.float32); x = x - x.mean(1, keepdims=True); return x / (np.linalg.norm(x, axis=1, keepdims=True) + 1)
+    one = flat(look[None])[0]; s = np.max([flat(badge[:, d:d + 29]) @ one for d in range(badge.shape[1] - 28)], 0); s[np.abs(badge - badge.mean((1, 2, 3), keepdims=True)).mean((1, 2, 3)) < 6] = 0; hits, last = [], -9
+    for i in np.where(s > .62)[0]:
+        if i - last > 2: hits.append([])
+        hits[-1].append(int(i)); last = i
+    hits = [x for x in hits if s[x].max() > .7 or len(x) > 1]; names = []
+    for x in hits:
+        q = np.median(plate[x], 0); dim = (q.max(2) < 110).mean(0) > .3; m = (q[..., 2] > 100) & (q[..., 2] - q[..., 0] > 45) & (q[..., 1] - q[..., 0] > 20) & (np.convolve(dim, np.ones(9), 'same') > 5); cols = np.where(m.sum(0) > 1)[0]
+        names.append(np.pad(m[:, cols[0]:], ((0, 0), (2, cols[0] + 2))) if dim.sum() > 25 and 25 < m.sum() < 500 and len(cols) else None)
+    alike = lambda a, b: max(2 * (np.roll(a, d, 1) & b).sum() / (a.sum() + b.sum()) for d in (-2, -1, 0, 1, 2))
+    votes = [-1 if a is None else sum(b is not None and alike(a, b) > .62 for b in names) for a in names]
+    SEEN[:] = [(x[0] / fps, round(float(s[x].max()), 2), int(v)) for x, v in zip(hits, votes)]
+    if votes and max(votes) > 1: me = names[votes.index(max(votes))]; hits = [x for x, a in zip(hits, names) if a is None or alike(a, me) > .55]
+    return [x[0] / fps for x in hits]
 def kills(c, fps=4):
-    """When the player gets a kill in Free Fire: the orange helmet badge in the upper middle, which only the player's own kills bring. Recordings without it: the number in the red box at the top right, or the gold KNOCKDOWN banner.
+    """When the player gets a kill in Free Fire: the orange helmet badge in the upper middle (its picture is in badge.txt). Recordings without it: the number in the red box at the top right, or the gold KNOCKDOWN banner.
     Also notes the purple title cards of the game's own highlight videos in c['cards']."""
-    w, h, bw, bh, ph = 48, 44, 96, 16, 32
-    raw = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', c['path'], '-filter_complex', f'[0:v:0]fps={fps},split=4[a][b][c][e];[a]crop=iw*.024:ih*.035:iw*.910:ih*.005,scale={w}:{h},pad={bw}:{h}[x];[b]crop=iw*.30:ih*.06:iw*.35:ih*.775,scale={bw}:{bh}[y];[c]crop=iw*.056:ih*.115:iw*.472:ih*.125,scale={ph}:{ph}[p];[e]scale={ph}:{ph}[q];[p][q]hstack,pad={bw}:{ph}[z];[x][y][z]vstack=3,format=rgb24',
+    w, h, bw, bh, ph, pt, nh = 48, 44, 96, 16, 32, 42, 14
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', c['path'], '-filter_complex', f'[0:v:0]fps={fps},split=5[a][b][c][e][g];[a]crop=iw*.024:ih*.035:iw*.910:ih*.005,scale={w}:{h},pad={bw}:{h}[x];[b]crop=iw*.30:ih*.06:iw*.35:ih*.775,scale={bw}:{bh}[y];[c]crop=iw*.056:ih*.151:iw*.472:ih*.125,scale={ph}:{pt}[p];[e]scale={ph}:{pt}[q];[p][q]hstack,pad={bw}:{pt}[z];[g]crop=iw*.11:ih*.023:iw*.41:ih*.235,scale=88:{nh},pad={bw}:{nh}[u];[x][y][z][u]vstack=4,format=rgb24',
                           '-f', 'rawvideo', '-'], capture_output=True).stdout
-    size = bw * (h + bh + ph) * 3; n = len(raw) // size
+    size = bw * (h + bh + pt + nh) * 3; n = len(raw) // size
     if n < fps * 6: return []
-    f = np.frombuffer(raw[:n * size], np.uint8).reshape(n, h + bh + ph, bw, 3).astype(np.int16); box, bar, badge, whole = f[:, :h, :w], f[:, h:h + bh], f[:, h + bh:, :ph], f[:, h + bh:, ph:2 * ph]; found = []
+    f = np.frombuffer(raw[:n * size], np.uint8).reshape(n, h + bh + pt + nh, bw, 3).astype(np.int16); y = h + bh; box, bar, badge, whole, plate = f[:, :h, :w], f[:, h:y], f[:, y:y + pt, :ph], f[:, y:y + pt, ph:2 * ph], f[:, y + pt:, :88]; found = []
     white = box.min(3) > 165; back = ~white; many = np.maximum(back.sum((1, 2)), 1); red = ((box[..., 0] - box[..., 1]) * back).sum((1, 2)) / many
     share = white.mean((1, 2)); good = (red > 45) & (share > .03) & (share < .45); diff = np.zeros(n)
     for i in range(fps, n - fps):
@@ -65,14 +83,7 @@ def kills(c, fps=4):
             if 2 <= j - i <= fps * 4: found.append(i / fps)      # a yellow wall stays longer than a banner
             i = j
         i += 1
-    r, g, b = badge[..., 0], badge[..., 1], badge[..., 2]; part = lambda m: m.mean((1, 2)); white = badge.min(3) > 195
-    orange, gold = part((r > 185) & (g > 45) & (g < 155) & (b < 115) & (r - g > 70)), part((r > 180) & (g >= 140) & (b < 100)); same = np.zeros(n)
-    same[1:] = (white[1:] & white[:-1]).sum((1, 2)) / np.maximum(1, (white[1:] | white[:-1]).sum((1, 2)))      # the badge stands still, the game behind it moves
-    on = (orange > .018) & (orange < .1) & (gold < .03) & (part(white) > .1) & (part(white) < .3) & (part(badge.max(3) < 75) > .09); on = on & ((same > .55) | np.append(same[1:] > .55, False)); own = []; last = -9
-    for i in range(1, n):
-        if on[i] and (on[i - 1] or i + 1 < n and on[i + 1]):
-            if i - last > 2: own.append(i / fps)
-            last = i
+    own = own_kills(badge, plate, fps); part = lambda m: m.mean((1, 2))
     r, g, b = whole[..., 0], whole[..., 1], whole[..., 2]; card = np.append(part((b - g > 45) & (r - g > 15) & (g < 90)) > .45, False); c['cards'] = []; i = 0
     while i < n:
         if card[i]:
