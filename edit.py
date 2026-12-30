@@ -50,22 +50,23 @@ def own_kills(badge, plate, fps):
         hits[-1].append(int(i)); last = i
     hits = [x for x in hits if s[x].max() > .7 or len(x) > 1]; names = []
     for x in hits:
-        q = np.median(plate[x], 0); dim = (q.max(2) < 110).mean(0) > .3; m = (q[..., 2] > 100) & (q[..., 2] - q[..., 0] > 45) & (q[..., 1] - q[..., 0] > 20) & (np.convolve(dim, np.ones(9), 'same') > 5); cols = np.where(m.sum(0) > 1)[0]
-        names.append(np.pad(m[:, cols[0]:], ((0, 0), (2, cols[0] + 2))) if dim.sum() > 25 and 25 < m.sum() < 500 and len(cols) else None)
-    alike = lambda a, b: max(2 * (np.roll(a, d, 1) & b).sum() / (a.sum() + b.sum()) for d in (-2, -1, 0, 1, 2))
+        q = np.median(plate[x], 0); dim = np.convolve((q.max(2) < 120).mean(0) > .3, np.ones(15), 'same') > 9; e = np.maximum(q[..., 2] - q[..., 0] - 25, 0) * dim; cols = np.where((e > 25).sum(0) > 2)[0]
+        if dim.sum() < 60 or len(cols) < 40: names.append(None); continue
+        e = np.pad(e[:, cols[0]:], ((3, 3), (5, cols[0] + 5)))[:, :95]; e = sum(np.roll(e, (u, d), (0, 1)) for u in (-1, 0, 1) for d in (-1, 0, 1)); names.append(e[:, :92])      # the first letters are enough
+    def alike(a, b): b = b - b.mean(1, keepdims=True); return max(float((x * b).sum() / (np.linalg.norm(x) * np.linalg.norm(b) + 1)) for d in range(-4, 5) for u in (-1, 0, 1) for x in [np.roll(a, (u, d), (0, 1)) - a.mean(1)[np.clip(np.arange(len(a)) - u, 0, len(a) - 1), None]])
     votes = [-1 if a is None else sum(b is not None and alike(a, b) > .62 for b in names) for a in names]
-    SEEN[:] = [(x[0] / fps, round(float(s[x].max()), 2), int(v)) for x, v in zip(hits, votes)]
-    if votes and max(votes) > 1: me = names[votes.index(max(votes))]; hits = [x for x, a in zip(hits, names) if a is None or alike(a, me) > .55]
+    SEEN[:] = [(x[0] / fps, round(float(s[x].max()), 2), int(v), [round(float(alike(a, b)), 2) if a is not None and b is not None else None for b in names]) for x, v, a in zip(hits, votes, names)]
+    if votes and max(votes) > 1: me = names[votes.index(max(votes))]; hits = [x for x, a in zip(hits, names) if a is None or alike(a, me) > .5]
     return [x[0] / fps for x in hits]
 def kills(c, fps=4):
     """When the player gets a kill in Free Fire: the orange helmet badge in the upper middle (its picture is in badge.txt). Recordings without it: the number in the red box at the top right, or the gold KNOCKDOWN banner.
     Also notes the purple title cards of the game's own highlight videos in c['cards']."""
-    w, h, bw, bh, ph, pt, nh = 48, 44, 96, 16, 32, 42, 14
-    raw = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', c['path'], '-filter_complex', f'[0:v:0]fps={fps},split=5[a][b][c][e][g];[a]crop=iw*.024:ih*.035:iw*.910:ih*.005,scale={w}:{h},pad={bw}:{h}[x];[b]crop=iw*.30:ih*.06:iw*.35:ih*.775,scale={bw}:{bh}[y];[c]crop=iw*.056:ih*.151:iw*.472:ih*.125,scale={ph}:{pt}[p];[e]scale={ph}:{pt}[q];[p][q]hstack,pad={bw}:{pt}[z];[g]crop=iw*.11:ih*.023:iw*.41:ih*.235,scale=88:{nh},pad={bw}:{nh}[u];[x][y][z][u]vstack=4,format=rgb24',
+    w, h, bw, bh, ph, pt, nh = 48, 44, 180, 16, 32, 42, 28
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', c['path'], '-filter_complex', f'[0:v:0]fps={fps},split=5[a][b][c][e][g];[a]crop=iw*.024:ih*.035:iw*.910:ih*.005,scale={w}:{h},pad={bw}:{h}[x];[b]crop=iw*.30:ih*.06:iw*.35:ih*.775,scale={bw}:{bh}[y];[c]crop=iw*.056:ih*.151:iw*.472:ih*.125,scale={ph}:{pt}[p];[e]scale={ph}:{pt}[q];[p][q]hstack,pad={bw}:{pt}[z];[g]crop=iw*.11:ih*.023:iw*.41:ih*.235,scale=176:{nh},pad={bw}:{nh}[u];[x][y][z][u]vstack=4,format=rgb24',
                           '-f', 'rawvideo', '-'], capture_output=True).stdout
     size = bw * (h + bh + pt + nh) * 3; n = len(raw) // size
     if n < fps * 6: return []
-    f = np.frombuffer(raw[:n * size], np.uint8).reshape(n, h + bh + pt + nh, bw, 3).astype(np.int16); y = h + bh; box, bar, badge, whole, plate = f[:, :h, :w], f[:, h:y], f[:, y:y + pt, :ph], f[:, y:y + pt, ph:2 * ph], f[:, y + pt:, :88]; found = []
+    f = np.frombuffer(raw[:n * size], np.uint8).reshape(n, h + bh + pt + nh, bw, 3).astype(np.int16); y = h + bh; box, bar, badge, whole, plate = f[:, :h, :w], f[:, h:y], f[:, y:y + pt, :ph], f[:, y:y + pt, ph:2 * ph], f[:, y + pt:, :176]; found = []
     white = box.min(3) > 165; back = ~white; many = np.maximum(back.sum((1, 2)), 1); red = ((box[..., 0] - box[..., 1]) * back).sum((1, 2)) / many
     share = white.mean((1, 2)); good = (red > 45) & (share > .03) & (share < .45); diff = np.zeros(n)
     for i in range(fps, n - fps):
