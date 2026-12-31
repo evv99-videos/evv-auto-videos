@@ -5,12 +5,12 @@ RTU, IGNOU aur CRASH is Live se koi connection nahi.
 
 | Drive folder | Kya banta hai |
 |---|---|
-| **Vlogs** | 9 minute tak ka video (Sunday 11 AM ke baad) + 2 Shorts |
+| **Vlogs** | 9 minute tak ka video (Sunday 11 AM, aapke intro ke saath) + 2 Shorts |
 | **Events** | 1 Short, turant line me sabse aage |
 | **Gaming** | Ek recording se 3 tak Shorts |
 
-Roz 1 Short (6 PM ke baad) aur hafte me 1 lamba video. GitHub thodi der kar sakta hai, isliye exact minute nahi hota.
-Roz ki videos seedha **Public** upload hoti hain. Sirf Run workflow wale test Private rehte hain. Pehle dekhna ho to `config.json` me `review_days` badha do.
+Roz 2 Shorts (1 PM aur 6 PM) aur Sunday 11 AM par 1 lamba video. Video pehle ban kar YouTube par schedule hoti hai aur apne time par khud **Public** hoti hai.
+Intro Drive ke EVV folder ki `EVV Intro.mp4` se aata hai: naya intro chahiye to wahi file badal do. Sirf Run workflow wale test Private rehte hain. Pehle dekhna ho to `config.json` me `review_days` badha do.
 
 ## Setup (ek hi baar, sab NAYE Gmail se)
 
