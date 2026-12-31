@@ -29,7 +29,7 @@ for n, f in enumerate(films):
         e = librosa.feature.rms(y=x, frame_length=800, hop_length=400)[0]; clean = 20 * np.log10(np.percentile(e, 90) / (np.percentile(e, 8) + 1e-5)); f0 = librosa.yin(x, fmin=75, fmax=420, sr=16000); f0 = f0[(f0 > 80) & (f0 < 400)]
         found.append({'film': n, 'a': a, 'b': b, 'like': float(np.median(like)), 'worst': min(like), 'clean': float(clean), 'life': float(np.std(12 * np.log2(f0 / np.median(f0)))) if len(f0) > 20 else 0})
 for x in sorted(found, key=lambda x: -x['like'])[:25]: evv.log({k: round(v, 2) for k, v in x.items()})
-best = sorted([x for x in found if x['like'] > .72 and x['worst'] > .55 and x['clean'] > 14], key=lambda x: -(x['like'] * 2 + min(x['clean'], 30) / 30 + min(x['life'], 5) / 5))[:3]; evv.log('good stretches:', len(best))
+best = sorted([x for x in found if x['like'] > .65 and x['worst'] > .55 and x['clean'] > 14], key=lambda x: -(x['like'] * 2 + min(x['clean'], 30) / 30 + min(x['life'], 5) / 5)); best = [x for i, x in enumerate(best) if x['film'] not in [y['film'] for y in best[:i]]][:3]; evv.log('good stretches:', len(best))
 for i, x in enumerate(best, 1):
     ref = f'pick/ref{i}.wav'; subprocess.run(['ffmpeg', '-y', '-v', 'error', '-ss', str(max(0, x['a'] - .1)), '-to', str(x['b'] + .15), '-i', f"pick/{x['film']}.wav", '-af', 'highpass=f=80,afftdn=nr=10:nf=-35,loudnorm=I=-18', '-ar', '24000', ref], check=True)
     subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', ref, f'pick/ref{i}.mp3'], check=True); put(f'pick/ref{i}.mp3', f'Vlog {i} - asli awaaz.mp3'); out = []; m.prepare_conditionals(ref, exaggeration=.6); torch.manual_seed(7)
