@@ -13,3 +13,4 @@
 | 31 Dec 2026, 12:33 AM | Short | gaming | Private (check karo) | https://youtu.be/Z6rrcj4yQXE |
 | 31 Dec 2026, 01:04 AM | Short | gaming | Private (check karo) | https://youtu.be/ceFEY-t_sk4 |
 | 31 Dec 2026, 02:35 AM | Short | gaming | Private (check karo) | https://youtu.be/I1793SeYtDA |
+| 31 Dec 2026, 02:09 PM | Full video | vlog | Private (check karo) | https://youtu.be/hheX_FOZGEc |
