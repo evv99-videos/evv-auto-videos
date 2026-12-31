@@ -66,6 +66,6 @@ Video channel par **Private** aayegi. Theek lage to kuch aur nahi karna, system 
 Har Public video apne aap sahi playlist me jati hai (rule: `playlists.json`). Kisi naye topic ki 3 Public videos ho jayein to uski playlist khud banti hai. Jo video aap playlist se hata do, wo dobara nahi judti.
 
 ## Badalna ho to: `config.json`
-`"paused": true` = band. `review_days` = Private wale din. `short_hour` = Short ka time. `short_seconds` = Short ki lambai.
+`"paused": true` = band. `review_days` = Private wale din. `short_times` = roz ke Shorts ke time (jitne time, utne Shorts). `long_time` = Sunday ke full vlog ka time. `short_seconds` = Short ki lambai.
 
 Kya upload hua: `LOG.md`. Music: YouTube Audio Library. Font: Baloo 2 (OFL).
