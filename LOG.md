@@ -15,3 +15,5 @@
 | 31 Dec 2026, 02:35 AM | Short | gaming | Private (check karo) | https://youtu.be/I1793SeYtDA |
 | 31 Dec 2026, 02:09 PM | Full video | vlog | Private (check karo) | https://youtu.be/hheX_FOZGEc |
 | 31 Dec 2026, 07:11 PM | Short | vlog | Private (check karo) | https://youtu.be/cxnAGh79hTs |
+| 01 Jan 2027, 03:09 AM | Short | gaming | Schedule: 01 Jan, 01:00 PM | https://youtu.be/Z1uLEvo7u8E |
+| 01 Jan 2027, 03:12 AM | Short | vlog | Schedule: 01 Jan, 06:00 PM | https://youtu.be/U4NciGg0bWE |
