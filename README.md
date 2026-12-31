@@ -10,7 +10,7 @@ RTU, IGNOU aur CRASH is Live se koi connection nahi.
 | **Gaming** | Ek recording se 3 tak Shorts |
 
 Roz 1 Short (6 PM ke baad) aur hafte me 1 lamba video. GitHub thodi der kar sakta hai, isliye exact minute nahi hota.
-Pehle 7 din sab **Private** upload hota hai. Uske baad naye videos **Public**. Pehle hafte wale Private hi rehte hain, jo pasand aaye use Studio me khud Public karo.
+Roz ki videos seedha **Public** upload hoti hain. Sirf Run workflow wale test Private rehte hain. Pehle dekhna ho to `config.json` me `review_days` badha do.
 
 ## Setup (ek hi baar, sab NAYE Gmail se)
 
