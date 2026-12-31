@@ -13,6 +13,7 @@
   {"name": "Ambience Mall Vasant Kunj: Events & Festivals", "min": 3, "words": "ambience mall", "about": "Ambience Mall Vasant Kunj, Delhi ke events aur festivals: Christmas, Republic Day, Valentine's Day aur bahut kuch. Empty Vloggers & Vlogs (EVV99)."},
   {"name": "Live Cricket Streams | EVV99", "min": 3, "words": "\\bt20i?\\b|\\bwpl\\b|\\bipl\\b|cricket|\\bodi\\b", "about": "Empty Vloggers & Vlogs (EVV99) ki cricket live streams."},
   {"name": "Temple Run 2 Live | EVV99", "min": 3, "words": "temple run", "about": "Temple Run 2 ki live gameplay streams, Empty Vloggers & Vlogs (EVV99) ke saath."},
+  {"name": "Delhi Zoo Tour | EVV99", "min": 3, "words": "delhi zoo|zoo delhi|chidiya ghar", "about": "Delhi Zoo (National Zoological Park) ke jaanwar aur pakshi: Hippo, Rhino, Bagule, Fox, Deer aur bahut kuch, Empty Vloggers & Vlogs (EVV99) ke saath."},
   {"name": "BGMI Gameplay | EVV99", "min": 3, "words": "bgmi|\\bpubg\\b", "about": "BGMI gameplay aur highlights, Empty Vloggers & Vlogs (EVV99) par."},
   {"name": "Minecraft Gameplay | EVV99", "min": 3, "words": "minecraft", "about": "Minecraft gameplay, Empty Vloggers & Vlogs (EVV99) par."},
   {"name": "GTA Gameplay | EVV99", "min": 3, "words": "\\bgta\\b", "about": "GTA gameplay, Empty Vloggers & Vlogs (EVV99) par."},
