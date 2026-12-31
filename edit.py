@@ -241,21 +241,33 @@ def frames(raw, work, n):
     for i in range(n):
         p = f'{work}/f{i}.jpg'; ff('-ss', f'{dur * (i + .5) / n:.2f}', '-i', raw, '-frames:v', 1, '-vf', 'scale=640:-2', '-q:v', 5, p); out.append(p)
     return out
-def thumbnail(raw, text, out, work):
+def thumbnail(raw, text, out, work, choose=None):
     from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageStat
-    dur, best = length(raw), None
-    for i in range(16):
-        p = f'{work}/t.png'; ff('-ss', f'{dur * (i + .5) / 16:.2f}', '-i', raw, '-frames:v', 1, '-vf', 'scale=1280:720', p); im = Image.open(p).convert('RGB')
+    dur, all_ = length(raw), []
+    for i in range(24):
+        p = f'{work}/t.png'; ff('-ss', f'{dur * (i + .5) / 24:.2f}', '-i', raw, '-frames:v', 1, '-vf', 'scale=1280:720', p); im = Image.open(p).convert('RGB')
         g = im.convert('L'); sharp = ImageStat.Stat(g.filter(ImageFilter.FIND_EDGES)).stddev[0]; light = ImageStat.Stat(g).mean[0]; colour = ImageStat.Stat(im.convert('HSV')).mean[1]
-        q = sharp + colour * .2 - abs(light - 125) * .3
-        if best is None or q > best[0]: best = (q, im)
-    im = ImageEnhance.Contrast(ImageEnhance.Color(best[1]).enhance(1.25)).enhance(1.1)
-    if text:
-        d = ImageDraw.Draw(im); size = 150
+        all_.append((sharp + colour * .2 - abs(light - 125) * .3, i, im))
+    top = []
+    for x in sorted(all_, key=lambda x: -x[0]):         # the nine best ones that are not neighbours
+        if len(top) < 9 and all(abs(x[1] - y[1]) > 1 for y in top): top.append(x)
+    pick = 0
+    if choose and len(top) > 1:
+        sheet = Image.new('RGB', (1200, 675)); d = ImageDraw.Draw(sheet); f = ImageFont.truetype(FONT, 54)
+        for n, (_, _, im) in enumerate(top): x, y = n % 3 * 400, n // 3 * 225; sheet.paste(im.resize((396, 221)), (x, y)); d.rectangle((x, y, x + 52, y + 56), fill=(255, 215, 0)); d.text((x + 12, y - 12), str(n + 1), font=f, fill=(0, 0, 0))
+        sheet.save(f'{work}/sheet.jpg', quality=82); pick = choose(f'{work}/sheet.jpg', len(top)) or 0
+    im = ImageEnhance.Sharpness(ImageEnhance.Contrast(ImageEnhance.Color(top[pick][2]).enhance(1.35)).enhance(1.12)).enhance(1.4)
+    shade = Image.new('L', (1, 720)); shade.putdata([int(max(0, y - 330) / 390 * 190) for y in range(720)]); im.paste((0, 0, 0), (0, 0), shade.resize((1280, 720)))      # darker below, so that the words stand out
+    d = ImageDraw.Draw(im); words = text.upper().split()
+    if words:
+        rows = [' '.join(words)] if len(' '.join(words)) <= 11 or len(words) < 2 else min(([' '.join(words[:k]), ' '.join(words[k:])] for k in range(1, len(words))), key=lambda r: max(map(len, r)))
+        size = 190
         while True:
-            f = ImageFont.truetype(FONT, size); f.set_variation_by_axes([800]); w = d.textlength(text.upper(), font=f)
-            if w < 1160 or size < 60: break
+            f = ImageFont.truetype(FONT, size); f.set_variation_by_axes([800])
+            if max(d.textlength(r, font=f) for r in rows) < 1180 or size < 70: break
             size -= 6
-        x0, y0, x1, y1 = d.textbbox((60, 0), text.upper(), font=f); top = 660 - (y1 - y0)
-        d.rounded_rectangle((36, top - 24, x1 + 26, 684), 22, fill=(255, 215, 0)); d.text((60, top - y0), text.upper(), font=f, fill=(16, 16, 16))
+        y = 700
+        for n, r in enumerate(reversed(rows)):          # last row yellow, the one above white, thick black edge
+            x0, y0, x1, y1 = d.textbbox((0, 0), r, font=f, stroke_width=10); y -= y1 - y0; d.text((44, y - y0), r, font=f, fill=(255, 221, 0) if n == 0 else (255, 255, 255), stroke_width=10, stroke_fill=(0, 0, 0)); y += 8
+    f = ImageFont.truetype(FONT, 44); f.set_variation_by_axes([800]); w = d.textlength('EVV99', font=f); d.rounded_rectangle((1280 - w - 60, 24, 1256, 84), 16, fill=(220, 30, 40)); x0, y0, x1, y1 = d.textbbox((0, 0), 'EVV99', font=f); d.text((1280 - w - 42, 54 - (y0 + y1) / 2), 'EVV99', font=f, fill=(255, 255, 255))
     im.save(out, quality=90); return out
