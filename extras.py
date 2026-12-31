@@ -4,9 +4,9 @@ LIMIT = 490                                             # YouTube allows 500 cha
 POOL = {'vlog': ['hindi vlog', 'vlog in hindi', 'indian vlogger', 'travel vlog india', 'empty vloggers and vlogs', 'evv99 vlog', 'new vlog hindi', 'ghumne ki jagah', 'travel vlog hindi'],
         'event': ['hindi vlog', 'event vlog', 'empty vloggers and vlogs', 'evv99 vlog', 'indian vlogger', 'vlog in hindi', 'new vlog hindi', 'event video'],
         'gaming': ['gaming shorts', 'mobile gaming india', 'hindi gameplay', 'gameplay highlights', 'gaming video hindi', 'empty vloggers and vlogs', 'evv99 gaming', 'indian gamer', 'best kills']}
-ONLY = [(r'delhi', ['delhi vlog', 'delhi tourist places', 'places to visit in delhi', 'delhi ghumne ki jagah', 'delhi vlogger', 'things to do in delhi', 'delhi ncr vlog']),      # added only when the text is about it
-        (r'\bzoo\b', ['delhi zoo', 'national zoological park delhi', 'delhi zoo vlog', 'zoo animals', 'chidiya ghar delhi', 'zoo vlog hindi', 'delhi zoo tour']),
-        (r'free ?fire|clash squad', ['free fire', 'free fire max', 'free fire gameplay', 'free fire highlights', 'free fire shorts', 'garena free fire', 'free fire india', 'free fire kills', 'ff max gameplay', 'free fire hindi', 'maharaj1 yt', 'maharaj1_yt free fire']),
+ONLY = [(r'delhi', ['delhi vlog', 'delhi tourist places', 'places to visit in delhi', 'delhi ghumne ki jagah', 'delhi vlogger', 'things to do in delhi', 'delhi ncr vlog', 'दिल्ली व्लॉग']),      # added only when the text is about it
+        (r'\bzoo\b', ['delhi zoo', 'national zoological park delhi', 'delhi zoo vlog', 'zoo animals', 'chidiya ghar delhi', 'zoo vlog hindi', 'delhi zoo tour', 'दिल्ली चिड़ियाघर', 'चिड़ियाघर']),
+        (r'free ?fire|clash squad', ['free fire', 'free fire max', 'free fire gameplay', 'free fire highlights', 'free fire shorts', 'garena free fire', 'free fire india', 'free fire kills', 'ff max gameplay', 'free fire hindi', 'maharaj1 yt', 'maharaj1_yt free fire', 'फ्री फायर']),
         (r'clash squad', ['clash squad', 'clash squad gameplay', 'cs rank', 'clash squad kills', 'free fire clash squad']),
         (r'bermuda', ['free fire bermuda', 'bermuda gameplay']), (r'\bsolo\b', ['free fire solo', 'solo gameplay']), (r'\bduo\b', ['free fire duo', 'duo vs duo free fire']), (r'\bsquad\b.*free|free.*\bsquad\b', ['free fire squad gameplay']),
         (r'museum', ['museum vlog', 'delhi museum']), (r'mandir|temple', ['temple vlog', 'mandir darshan', 'mandir vlog']), (r'christmas|diwali|holi\b|navratri|durga|garba|mela|new year', ['festival vlog', 'festival celebration', 'indian festival vlog']), (r'\bmall\b', ['mall vlog', 'delhi mall'])]
@@ -14,7 +14,7 @@ size = lambda tags: sum(len(t) + (2 if ' ' in t else 0) for t in tags) + max(0, 
 def fill(tags, kind, text, keep):
     """The writer's own tags first, then fitting common searches, until the limit is reached. The keep tags always have their place."""
     text = text.lower(); out, seen = [], {t.lower() for t in keep}
-    for t in list(tags) + [x for pat, xs in ONLY if re.search(pat, text) for x in xs] + POOL[kind]:
+    for t in [t for t in tags if not re.search(r'[\u0900-\u097f]|\b20\d\d\b', str(t))] + [x for pat, xs in ONLY if re.search(pat, text) for x in xs] + POOL[kind]:
         t = ' '.join(re.sub(r'[<>",#]', ' ', str(t)).split())[:60]
         if len(t) > 1 and t.lower() not in seen and size(out + [t] + keep) <= LIMIT: out.append(t); seen.add(t.lower())
     return out + keep
