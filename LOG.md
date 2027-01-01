@@ -26,3 +26,4 @@
 | 01 Jan 2027, 12:43 PM | Full video | vlog | Private (check karo) | https://youtu.be/z_GWrBYfZhU |
 | 01 Jan 2027, 03:55 PM | Full video | vlog | Private (check karo) | https://youtu.be/LWziErIaUkA |
 | 01 Jan 2027, 04:02 PM | Short | tips | Schedule: 02 Jan, 04:00 PM | https://youtu.be/ykZpnOonKbc |
+| 01 Jan 2027, 04:11 PM | Short | vlog | Schedule: 02 Jan, 06:00 PM | https://youtu.be/v-xYrfJHOMo |
