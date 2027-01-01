@@ -1,5 +1,5 @@
 """Editing: finds the good moments, cuts them, adds captions, hook text and music."""
-import base64, glob, json, os, random, re, shutil, subprocess, zlib
+import base64, datetime as dt, glob, json, os, random, re, shutil, subprocess, time, zlib
 import numpy as np
 FONT = os.path.abspath('assets/Baloo2.ttf'); STEP = 0.1
 def ff(*a): subprocess.run(['ffmpeg', '-y', '-v', 'error', '-nostdin', *map(str, a)], check=True)
@@ -13,11 +13,26 @@ def probe(paths):
         if rot in (90, 270): w, h = h, w
         if dur >= 1.5: out.append({'path': p, 'dur': dur, 'w': w, 'h': h, 'audio': any(x['codec_type'] == 'audio' for x in d['streams']), 'shot': str(d['format'].get('tags', {}).get('creation_time', ''))})
     return out
-def in_order(clips, names):
-    """Pieces of one vlog in the order of the day: the owner's own numbers (1, 2, 3 ...) if every name starts with one, else the time the camera wrote into the file, else the name."""
-    if len(clips) < 2 or all(re.match(r'\d{1,3}(?!\d)', n) for n in names): return clips
-    if all(c['shot'] > '2001' for c in clips) and len({c['shot'] for c in clips}) == len(clips): return sorted(clips, key=lambda c: c['shot'])
-    return clips
+PHOTO = 3.5                                             # seconds that a photo stays
+def photo(path, out):
+    """A photo as a clip: upright, the whole picture in front of a blurred copy. None if it cannot be opened."""
+    from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+    try: im = Image.open(path); when = str((im.getexif().get_ifd(0x8769) or {}).get(36867, '')); im = ImageOps.exif_transpose(im).convert('RGB')
+    except Exception: return None
+    W, H = 2880, 1620; back = ImageEnhance.Brightness(ImageOps.fit(im, (W // 8, H // 8)).filter(ImageFilter.GaussianBlur(9)).resize((W, H), Image.BICUBIC)).enhance(.6); im = ImageOps.contain(im, (W, H), Image.LANCZOS); back.paste(im, ((W - im.width) // 2, (H - im.height) // 2)); back.save(out, quality=92)
+    return {'path': out, 'dur': PHOTO, 'w': 1920, 'h': 1080, 'audio': False, 'shot': '', 'photo': True, 'exif': when}
+def taken(c, f):
+    """When a piece was filmed, in Indian time, as 14 digits: from its name (IMG_20251217_121430), else from the file itself, else from the date that Drive kept. Empty if nobody knows."""
+    m = re.search(r'(20\d{6})[_-]?(\d{6})(?!\d)', f['name'])
+    if m: return m[1] + m[2]
+    if re.match(r'20\d\d:', c.get('exif', '')): return re.sub(r'\D', '', c['exif'])[:14]
+    utc = c['shot'] if c['shot'] > '2001' else f.get('modifiedTime', '') if f.get('modifiedTime', '') < f.get('createdTime', '') else ''
+    try: return (dt.datetime.fromisoformat(utc[:19]) + dt.timedelta(hours=5.5)).strftime('%Y%m%d%H%M%S')
+    except ValueError: return ''
+def in_order(clips, files):
+    """Pieces of one vlog in the order of the day; the owner's own numbers (1, 2, 3 ...) go first if every name starts with one. A piece without any time comes last."""
+    if len(clips) < 2 or all(re.match(r'\d{1,3}(?!\d)', f['name']) for f in files): return clips
+    return [c for _, _, c in sorted(((taken(c, f) or '9', k, c) for k, (c, f) in enumerate(zip(clips, files))), key=lambda x: x[:2])]
 def loud(c):
     """Loudness in dB for every 0.1 s."""
     n = int(c['dur'] / STEP) + 1
@@ -214,27 +229,52 @@ def keep(c, cuts):
         t = max(t, b)
     if c['dur'] - t >= 1.2: out.append((round(t, 2), round(c['dur'], 2)))
     return out if sum(b - a for a, b in out) >= .5 * c['dur'] else [(0, round(c['dur'], 2))]
+def hear(c, lang):
+    """The words of one clip: from Groq in seconds, else with the slower tool on this machine."""
+    key = os.environ.get('GROQ_API_KEY', '').strip()
+    if not c['audio']: return []
+    if key and not os.environ.get('GROQ_BASE'):
+        try:
+            import requests
+            snd = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', c['path'], '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-b:a', '48k', '-f', 'mp3', '-'], capture_output=True, check=True).stdout
+            for turn in range(3):
+                r = requests.post('https://api.groq.com/openai/v1/audio/transcriptions', headers={'Authorization': 'Bearer ' + key}, timeout=180, files={'file': ('a.mp3', snd)}, data={'model': 'whisper-large-v3-turbo', 'language': lang, 'response_format': 'verbose_json', 'temperature': '0', 'timestamp_granularities[]': ['word', 'segment']})
+                if r.status_code != 429: break
+                time.sleep(30)
+            if r.ok:
+                d = r.json(); good = [(s['start'] - .05, s['end'] + .05) for s in d.get('segments') or [] if s.get('avg_logprob', 0) > -0.9 and s.get('no_speech_prob', 0) < 0.6 and s.get('compression_ratio', 1) < 2.4]
+                time.sleep(3); return [(w['start'], w['end'], w['word'].strip()) for w in d.get('words') or [] if w['word'].strip() and any(a <= (w['start'] + w['end']) / 2 <= b for a, b in good)]
+        except Exception as x: print('fast listening left out:', type(x).__name__, flush=True)
+    return listen(c['path'], lang)
+def frames30(a, b): return max(1, round((b - a) * 30)) / 30
 def tidy_up(clips, lang, ask, log):
-    """A whole vlog without its useless parts, in the order of the day."""
-    segs, gone = [], 0
+    """A whole vlog without its useless parts, in the order of the day. Returns (pieces, words with their time in the finished vlog)."""
+    said = [hear(c, lang) for c in clips]; log('speech heard'); slip = ask(said, [c['dur'] for c in clips]); segs, words, t = [], [], 0.0
     for i, c in enumerate(clips):
-        words = listen(c['path'], lang) if c['audio'] else []; left = keep(c, useless(c, words) + ask(words, c['dur'])); segs += [(i, a, b) for a, b in left]; gone += c['dur'] - sum(b - a for a, b in left)
-    log(f'useless parts cut: {gone:.0f} s of {sum(c["dur"] for c in clips):.0f} s'); return segs
+        for a, b in ([(0, c['dur'])] if c.get('photo') else keep(c, useless(c, said[i]) + slip[i])):
+            segs.append((i, a, b)); d = frames30(a, b); words += [(t + x - a, t + min(y, b) - a, w) for x, y, w in said[i] if a <= x < b - .1]; t += d
+    log(f'useless parts cut: {sum(c["dur"] for c in clips) - t:.0f} s of {sum(c["dur"] for c in clips):.0f} s'); return segs, words
 MOVES = ['fade', 'smoothleft', 'circleopen', 'smoothup', 'slideleft', 'wipeleft', 'smoothright', 'radial']
-def steady(c, a, t, trf):
-    """Takes the shake of the hand out of a piece. Returns the filter for it, or nothing if the tool is missing. The picture moves and zooms by 7 percent at most, so a real pan stays a pan."""
-    r = subprocess.run(['ffmpeg', '-y', '-v', 'error', '-nostdin', '-ss', f'{a}', '-t', f'{t + 1:.3f}', '-i', c['path'], '-an', '-vf', f'vidstabdetect=shakiness=8:accuracy=12:stepsize=8:result={trf}', '-f', 'null', '-'], capture_output=True)
-    if r.returncode or not os.path.exists(trf): print('not steadied', flush=True); return ''
-    return f"vidstabtransform=input={trf}:smoothing=30:maxshift={int(min(c['w'], c['h']) * .07)}:maxangle=0.06:optzoom=1:interpol=bicubic,unsharp=5:5:0.5:3:3:0,"
+def steady(c, a, t, out):
+    """Takes the shake of the hand out of a piece. Returns a clip with the steadied piece, or nothing if that did not work. The picture moves and zooms by 7 percent at most, so a real pan stays a pan."""
+    go = lambda *x: subprocess.run(['ffmpeg', '-y', '-v', 'error', '-nostdin', '-threads', '2', '-ss', f'{a}', '-t', f'{t + 1:.3f}', '-i', c['path'], *x], capture_output=True).returncode
+    if go('-an', '-vf', f'vidstabdetect=shakiness=8:accuracy=9:stepsize=8:result={out}.trf', '-f', 'null', '-') or go('-vf', f"vidstabtransform=input={out}.trf:smoothing=30:maxshift={int(min(c['w'], c['h']) * .07)}:maxangle=0.06:optzoom=1:interpol=bicubic,unsharp=5:5:0.5:3:3:0,format=yuv420p", '-c:v', 'libx264', '-preset', 'superfast', '-crf', '16', '-c:a', 'pcm_s16le', out): print('a piece not steadied', flush=True); return None
+    return {**c, 'path': out}
 def cut(clips, segs, vertical, work, moves=False, calm=False):
     """One file from all pieces. With moves, every new clip comes in with a transition over the last picture of the clip before, so nothing that was filmed is lost and no time shifts."""
-    d = f'{work}/seg'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d); W, H = (1080, 1920) if vertical else (1920, 1080); names = []
+    from concurrent.futures import ThreadPoolExecutor
+    d = f'{work}/seg'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d); W, H = (1080, 1920) if vertical else (1920, 1080); names = []; pool = ThreadPoolExecutor(max(2, min(4, os.cpu_count() or 2))); jobs = {}
     for n, (i, a, b) in enumerate(segs):
-        c = clips[i]; t = max(1, round((b - a) * 30)) / 30; tall = c['h'] > c['w'] * 1.2; fill = f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}'; still_ = steady(c, a, t, f'{d}/{n}.trf') if calm else ''
-        if tall == vertical: v = f'[0:v:0]{still_}{fill}'
+        for m in range(n, min(n + 6, len(segs)) if calm else n):      # a few pieces ahead, so that the disk does not fill up
+            if m not in jobs and not clips[segs[m][0]].get('photo'): k, p, q = segs[m]; jobs[m] = pool.submit(steady, clips[k], p, frames30(p, q), f'{d}/calm{m}.mkv')
+        c = clips[i]; t = frames30(a, b); calmed = jobs[n].result() if n in jobs else None
+        if calmed: c, a = calmed, 0
+        tall = c['h'] > c['w'] * 1.2; fill = f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}'; pre = []
+        if c.get('photo'): pre = ['-loop', 1, '-framerate', 30]; g = round(t * 30); v = f"[0:v:0]zoompan=z='{'1+0.07*on/' + str(g) if n % 2 else '1.07-0.07*on/' + str(g)}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s={W}x{H}:fps=30"      # a slow move into or out of the photo
+        elif tall == vertical: v = f'[0:v:0]{fill}'
         else:                                           # blurred copy behind, picture in front
             front = f"crop='min(iw,ih*1.25)':ih,scale={W}:-2" if vertical else f'scale=-2:{H}'
-            v = f'[0:v:0]{still_}split[x][y];[x]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},gblur=sigma=12,eq=brightness=-0.12,scale={W}:{H}[bg];[y]{front}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2'
+            v = f'[0:v:0]split[x][y];[x]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},gblur=sigma=12,eq=brightness=-0.12,scale={W}:{H}[bg];[y]{front}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2'
         au = '[0:a:0]aresample=48000:async=1,apad' if c['audio'] else 'anullsrc=r=48000:cl=stereo'
         out = f'{d}/{n:03d}.mkv'; still = []; end = f'{v},fps=30,setsar=1,tpad=stop_mode=clone:stop_duration=2,format=yuv420p'; sound = f'{au},aformat=channel_layouts=stereo'
         if moves and n and segs[n - 1][0] != i and t > 1.5:
@@ -242,8 +282,9 @@ def cut(clips, segs, vertical, work, moves=False, calm=False):
             end += f'[b];[1:v]scale={W}:{H},fps=30,setsar=1,format=yuv420p,settb=1/30[s];[b]settb=1/30[e];[s][e]xfade=transition={MOVES[n % len(MOVES)]}:duration=0.5:offset=0'
             sound = f'{sound},atrim=0:{t:.4f},afade=t=in:d=0.12[m];anoisesrc=r=48000:a=0.5:c=pink:d=0.6:seed={n},highpass=f=400,lowpass=f=3500,afade=t=in:d=0.25,afade=t=out:st=0.25:d=0.35,volume=0.22,aformat=channel_layouts=stereo[w];[m][w]amix=inputs=2:duration=first:normalize=0'      # a soft whoosh
         names.append(out)
-        ff('-ss', a, '-i', c['path'], *still, '-filter_complex', f'{end}[v];{sound}[a]', '-map', '[v]', '-map', '[a]', '-t', f'{t:.4f}', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', 18, '-video_track_timescale', 15360, '-c:a', 'pcm_s16le', out)
-    open(f'{d}/list.txt', 'w').write(''.join(f"file '{x}'\n" for x in names)); raw = f'{work}/raw.mkv'
+        ff(*pre, '-ss', a, '-i', c['path'], *still, '-filter_complex', f'{end}[v];{sound}[a]', '-map', '[v]', '-map', '[a]', '-t', f'{t:.4f}', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', 18, '-video_track_timescale', 15360, '-c:a', 'pcm_s16le', out)
+        for x in glob.glob(f'{d}/calm{n}.mkv*'): os.remove(x)
+    pool.shutdown(); open(f'{d}/list.txt', 'w').write(''.join(f"file '{x}'\n" for x in names)); raw = f'{work}/raw.mkv'
     ff('-f', 'concat', '-safe', 0, '-i', f'{d}/list.txt', '-c', 'copy', raw); shutil.rmtree(d); return raw
 def length(p): return float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', p], capture_output=True, text=True, check=True).stdout)
 _model = None
