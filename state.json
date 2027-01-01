@@ -234,7 +234,7 @@
   "short 2027-01-01T13:00:00+05:30": {
    "id": "Z1uLEvo7u8E",
    "timed": true,
-   "live": false
+   "live": true
   },
   "short 2027-01-01T18:00:00+05:30": {
    "id": "U4NciGg0bWE",
@@ -250,6 +250,11 @@
    "id": "KctQ7uhwsf0",
    "timed": true,
    "live": false
+  },
+  "tips 2027-01-02T16:00:00+05:30": {
+   "id": "ykZpnOonKbc",
+   "timed": true,
+   "live": false
   }
  },
  "said": [
@@ -259,5 +264,11 @@
   "मैंने सोचा, चलो आज आराम से खेलते हैं।",
   "अरे यार, ये कहां से आ गया?",
   "और मैंने, वहीं टपका दिया!"
+ ],
+ "tips": [
+  "headshot"
+ ],
+ "tips_bg": [
+  "4698c54248"
  ]
 }
