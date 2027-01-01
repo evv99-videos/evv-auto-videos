@@ -7,7 +7,7 @@ on:
       make:
         description: "Test: abhi ek video banao (hamesha Private upload hogi)"
         type: choice
-        options: [short, long, check]
+        options: [short, long, festival, tips, check]
         default: short
       clip:
         description: "Kisi khaas clip ke naam ka hissa (khaali = apne aap)"
