@@ -7,7 +7,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
       YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
       DRIVE_REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
@@ -17,15 +16,4 @@ jobs:
       - run: |
           sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends ffmpeg
           pip install -q --break-system-packages numpy requests Pillow
-          python3 -u - <<'E'
-          import evv, edit, time, os, subprocess, requests
-          T = time.time(); say = lambda *a: print(round(time.time() - T, 1), *a, flush=True)
-          evv.FORCE = 'x'; u = next(x for x in evv.units() if len(x['files']) > 1); fs = [f for f in u['files'] if f['mimeType'].startswith('image')][:3] + [f for f in u['files'] if f['mimeType'].startswith('video')][:4]; say('listed')
-          ps = evv.download({'files': fs}); say('downloaded')
-          for p, f in zip(ps, fs):
-              if f['mimeType'].startswith('image'): r = edit.photo(p, p + '.jpg'); say('photo', bool(r)); continue
-              c = edit.probe([p])[0]; say('clip', round(c['dur'], 1)); snd = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', p, '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-b:a', '48k', '-f', 'mp3', '-'], capture_output=True); say('sound', snd.returncode, len(snd.stdout))
-              r = requests.post('https://api.groq.com/openai/v1/audio/transcriptions', headers={'Authorization': 'Bearer ' + os.environ['GROQ_API_KEY'].strip()}, timeout=180, files={'file': ('a.mp3', snd.stdout)}, data={'model': 'whisper-large-v3-turbo', 'language': 'hi', 'response_format': 'verbose_json', 'temperature': '0', 'timestamp_granularities[]': ['word', 'segment']})
-              say('groq', r.status_code, {k: x for k, x in r.headers.items() if 'ratelimit' in k.lower() or 'retry' in k.lower()}, len(r.json().get('words') or []) if r.ok else r.text[:200])
-              say('useless', len(edit.useless(c, [])))
-          E
+          python3 -u killcheck.py
