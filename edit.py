@@ -1,5 +1,5 @@
 """Editing: finds the good moments, cuts them, adds captions, hook text and music."""
-import base64, glob, json, os, random, shutil, subprocess, zlib
+import base64, glob, json, os, random, re, shutil, subprocess, zlib
 import numpy as np
 FONT = os.path.abspath('assets/Baloo2.ttf'); STEP = 0.1
 def ff(*a): subprocess.run(['ffmpeg', '-y', '-v', 'error', '-nostdin', *map(str, a)], check=True)
@@ -11,8 +11,13 @@ def probe(paths):
         except (ValueError, StopIteration, KeyError): continue
         w, h = int(v['width']), int(v['height']); rot = next((abs(int(x['rotation'])) for x in v.get('side_data_list', []) if 'rotation' in x), 0)
         if rot in (90, 270): w, h = h, w
-        if dur >= 1.5: out.append({'path': p, 'dur': dur, 'w': w, 'h': h, 'audio': any(x['codec_type'] == 'audio' for x in d['streams'])})
+        if dur >= 1.5: out.append({'path': p, 'dur': dur, 'w': w, 'h': h, 'audio': any(x['codec_type'] == 'audio' for x in d['streams']), 'shot': str(d['format'].get('tags', {}).get('creation_time', ''))})
     return out
+def in_order(clips, names):
+    """Pieces of one vlog in the order of the day: the owner's own numbers (1, 2, 3 ...) if every name starts with one, else the time the camera wrote into the file, else the name."""
+    if len(clips) < 2 or all(re.match(r'\d{1,3}(?!\d)', n) for n in names): return clips
+    if all(c['shot'] > '2001' for c in clips) and len({c['shot'] for c in clips}) == len(clips): return sorted(clips, key=lambda c: c['shot'])
+    return clips
 def loud(c):
     """Loudness in dB for every 0.1 s."""
     n = int(c['dur'] / STEP) + 1
@@ -181,7 +186,9 @@ def pick_long(clips, target):
             elif b - a > 1: out.append((i, round(a, 2), round(b, 2)))
             last = b
     return out
-def cut(clips, segs, vertical, work):
+MOVES = ['fade', 'smoothleft', 'circleopen', 'smoothup', 'slideleft', 'wipeleft', 'smoothright', 'radial']
+def cut(clips, segs, vertical, work, moves=False):
+    """One file from all pieces. With moves, every new clip comes in with a transition over the last picture of the clip before, so nothing that was filmed is lost and no time shifts."""
     d = f'{work}/seg'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d); W, H = (1080, 1920) if vertical else (1920, 1080); names = []
     for n, (i, a, b) in enumerate(segs):
         c = clips[i]; t = max(1, round((b - a) * 30)) / 30; tall = c['h'] > c['w'] * 1.2; fill = f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}'
@@ -190,8 +197,13 @@ def cut(clips, segs, vertical, work):
             front = f"crop='min(iw,ih*1.25)':ih,scale={W}:-2" if vertical else f'scale=-2:{H}'
             v = f'[0:v:0]split[x][y];[x]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},gblur=sigma=12,eq=brightness=-0.12,scale={W}:{H}[bg];[y]{front}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2'
         au = '[0:a:0]aresample=48000:async=1,apad' if c['audio'] else 'anullsrc=r=48000:cl=stereo'
-        out = f'{d}/{n:03d}.mkv'; names.append(out)
-        ff('-ss', a, '-i', c['path'], '-filter_complex', f'{v},fps=30,setsar=1,tpad=stop_mode=clone:stop_duration=2,format=yuv420p[v];{au},aformat=channel_layouts=stereo[a]', '-map', '[v]', '-map', '[a]', '-t', f'{t:.4f}', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', 18, '-video_track_timescale', 15360, '-c:a', 'pcm_s16le', out)
+        out = f'{d}/{n:03d}.mkv'; still = []; end = f'{v},fps=30,setsar=1,tpad=stop_mode=clone:stop_duration=2,format=yuv420p'; sound = f'{au},aformat=channel_layouts=stereo'
+        if moves and n and segs[n - 1][0] != i and t > 1.5:
+            last = f'{d}/last.png'; ff('-sseof', -0.2, '-i', names[-1], '-update', 1, last); still = ['-loop', 1, '-framerate', 30, '-t', .6, '-i', last]
+            end += f'[b];[1:v]scale={W}:{H},fps=30,setsar=1,format=yuv420p,settb=1/30[s];[b]settb=1/30[e];[s][e]xfade=transition={MOVES[n % len(MOVES)]}:duration=0.5:offset=0'
+            sound = f'{sound},atrim=0:{t:.4f},afade=t=in:d=0.12[m];anoisesrc=r=48000:a=0.5:c=pink:d=0.6:seed={n},highpass=f=400,lowpass=f=3500,afade=t=in:d=0.25,afade=t=out:st=0.25:d=0.35,volume=0.22,aformat=channel_layouts=stereo[w];[m][w]amix=inputs=2:duration=first:normalize=0'      # a soft whoosh
+        names.append(out)
+        ff('-ss', a, '-i', c['path'], *still, '-filter_complex', f'{end}[v];{sound}[a]', '-map', '[v]', '-map', '[a]', '-t', f'{t:.4f}', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', 18, '-video_track_timescale', 15360, '-c:a', 'pcm_s16le', out)
     open(f'{d}/list.txt', 'w').write(''.join(f"file '{x}'\n" for x in names)); raw = f'{work}/raw.mkv'
     ff('-f', 'concat', '-safe', 0, '-i', f'{d}/list.txt', '-c', 'copy', raw); shutil.rmtree(d); return raw
 def length(p): return float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', p], capture_output=True, text=True, check=True).stdout)
@@ -235,7 +247,7 @@ def finish(raw, words, out, vertical, kind, hook, work, seed, voice=None):
         # an event clip without talking gets music instead of the songs playing in the hall
         mine, theirs = (.08, .7) if kind == 'event' and talk < .15 else (1, .16)
         au = f'[0:a]volume={mine}[o];[1:a]volume={theirs}[m];[o][m]amix=inputs=2:duration=first:normalize=0,{end}'
-    ff('-i', raw, *extra, '-filter_complex', vf + ';' + au, '-map', '[v]', '-map', '[a]', '-t', f'{dur:.3f}', '-c:v', 'libx264', '-preset', 'medium', '-crf', 20, '-maxrate', '14M', '-bufsize', '28M', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out)
+    ff('-i', raw, *extra, '-filter_complex', vf + ';' + au, '-map', '[v]', '-map', '[a]', '-t', f'{dur:.3f}', '-c:v', 'libx264', '-preset', 'veryfast' if dur > 480 else 'medium', '-crf', 20, '-maxrate', '14M', '-bufsize', '28M', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out)
 def frames(raw, work, n):
     dur, out = length(raw), []
     for i in range(n):
