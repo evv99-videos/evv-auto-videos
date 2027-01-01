@@ -186,6 +186,40 @@ def pick_long(clips, target):
             elif b - a > 1: out.append((i, round(a, 2), round(b, 2)))
             last = b
     return out
+def spans(flags, rate, least):
+    """[(from, to)] in seconds of every run of True that is long enough."""
+    out, a = [], None
+    for k, f in enumerate([*flags, False]):
+        if f and a is None: a = k
+        if not f and a is not None:
+            if (k - a) / rate >= least: out.append((a / rate, k / rate))
+            a = None
+    return out
+def useless(c, words):
+    """Parts of a clip without any use: pocket or covered lens, picture out of focus, and a picture that stands still while nobody speaks."""
+    R = 4; raw = subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', c['path'], '-map', '0:v:0', '-vf', f'fps={R},scale=160:90,format=gray', '-f', 'rawvideo', '-'], capture_output=True).stdout
+    g = np.frombuffer(raw[:len(raw) // 14400 * 14400], np.uint8).reshape(-1, 90, 160).astype(np.float32); n = len(g)
+    if n < 2 * R: return []
+    talk = np.zeros(n, bool)
+    for a, b, _ in words: talk[max(0, int((a - .6) * R)):int((b + .6) * R) + 1] = True
+    light, spread = g.mean((1, 2)), g.std((1, 2)); sharp = (np.abs(np.diff(g, axis=1)).mean((1, 2)) + np.abs(np.diff(g, axis=2)).mean((1, 2))) / 2; move = np.concatenate([[9], np.abs(np.diff(g, axis=0)).mean((1, 2))])
+    bad = spans(((light < 16) & (spread < 12) | (spread < 5) | (sharp < .3 * np.median(sharp))) & ~talk, R, .75)
+    still = [(a + 4, b) for a, b in spans((move < .7) & ~talk, R, 7)]      # four seconds of it are enough
+    return bad + still
+def keep(c, cuts):
+    """What is left of a clip: [(from, to)]. Crumbs under 1.2 s go too. If more than half would go, the clip stays as it is."""
+    out, t = [], 0.0
+    for a, b in sorted(cuts):
+        if a - t >= 1.2: out.append((round(t, 2), round(a, 2)))
+        t = max(t, b)
+    if c['dur'] - t >= 1.2: out.append((round(t, 2), round(c['dur'], 2)))
+    return out if sum(b - a for a, b in out) >= .5 * c['dur'] else [(0, round(c['dur'], 2))]
+def tidy_up(clips, lang, ask, log):
+    """A whole vlog without its useless parts, in the order of the day."""
+    segs, gone = [], 0
+    for i, c in enumerate(clips):
+        words = listen(c['path'], lang) if c['audio'] else []; left = keep(c, useless(c, words) + ask(words, c['dur'])); segs += [(i, a, b) for a, b in left]; gone += c['dur'] - sum(b - a for a, b in left)
+    log(f'useless parts cut: {gone:.0f} s of {sum(c["dur"] for c in clips):.0f} s'); return segs
 MOVES = ['fade', 'smoothleft', 'circleopen', 'smoothup', 'slideleft', 'wipeleft', 'smoothright', 'radial']
 def cut(clips, segs, vertical, work, moves=False):
     """One file from all pieces. With moves, every new clip comes in with a transition over the last picture of the clip before, so nothing that was filmed is lost and no time shifts."""
