@@ -4,6 +4,7 @@
 The repo is public, so nothing private (file names, speech, tokens) is ever printed."""
 import base64, datetime as dt, glob, hashlib, json, os, re, shutil, subprocess, sys, time
 import requests
+import special
 
 CHANNEL = 'UCc3qEDiJuTvH4TGUNUWXmYQ'      # Empty Vloggers & Vlogs. Uploads to any other channel are refused.
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -34,10 +35,11 @@ def slots(s, t=None):
     t = t or now(); out = []; have = s.setdefault('booked', {}); names = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
     for d in (0, 1):
         day = t + dt.timedelta(days=d)
-        for kind, times in (('long', [CFG['long_time']] if names[day.weekday()] == CFG['long_day'].lower() else []), ('short', CFG['short_times'])):
+        for kind, times in (('long', [CFG['long_time']] if names[day.weekday()] == CFG['long_day'].lower() else []), ('short', CFG['short_times']),
+                            ('festival', [CFG['festival_time']] if special.festival(day) else []), ('tips', [CFG['tips_time']] if names[day.weekday()] in [x.lower() for x in CFG['tips_days']] else [])):
             for hm in times:
                 at = clock(day, hm)
-                if kind + ' ' + at.isoformat() not in have and dt.timedelta(hours=-5) < at - t < dt.timedelta(hours=26): out.append((kind, at))
+                if kind + ' ' + at.isoformat() not in have and dt.timedelta(hours=-12 if kind == 'festival' else -5) < at - t < dt.timedelta(hours=26): out.append((kind, at))
     return sorted(out, key=lambda x: x[1])
 def release(s):
     """A video whose time has come but that YouTube did not publish by itself is made public here. One that the owner took off the schedule stays as he left it."""
@@ -99,7 +101,8 @@ def units():
             out.append({'id': hashlib.sha1(f['id'].encode()).hexdigest()[:10], 'kind': kind, 'name': name, 'files': files, 'at': f['createdTime']})
     if found < 3: raise SystemExit('Drive folder ke andar Vlogs, Events aur Gaming naam ke 3 folder chahiye.')
     return sorted(out, key=lambda u: u['at'])
-def choose(us, s, slot):
+def choose(us, s, slot, at=None):
+    if slot in special.KINDS: return special.pick(sys.modules[__name__], us, s, slot, at)
     open_ = [u for u in us if not s['units'].get(u['id'], {}).get('dead')]; st = lambda u: s['units'].get(u['id'], {})
     if FORCE and os.environ.get('CLIP', '').strip(): return next((u for u in open_ if os.environ['CLIP'].strip().lower() in u['name'].lower()), None)
     if slot == 'long': return next((u for u in open_ if u['kind'] == 'vlog' and not st(u).get('long')), None)
@@ -346,15 +349,22 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == 'check':
         ok = False; us = units(); release(s); tidy(us, s); FORCE or book(); FORCE or lists()
         if due:
-            ok = any(choose(us, s, x) for x, _ in due); log(f'{len(us)} items in Drive, due now: {[k + (f" {a:%d %b %H:%M}" if a else "") for k, a in due] if ok else "nothing"}')
+            ok = any(choose(us, s, x, a) for x, a in due); log(f'{len(us)} items in Drive, due now: {[k + (f" {a:%d %b %H:%M}" if a else "") for k, a in due] if ok else "nothing"}')
         with open(os.environ.get('GITHUB_OUTPUT', os.devnull), 'a') as h: h.write(f'due={"true" if ok else "false"}\n')
         return
     if not due: return log('nothing due')
     os.makedirs(OUT, exist_ok=True); seen = youtube_check(); us = units()
     for slot, at in due[:3]:
         for _ in range(4):                              # an unusable item is noted and the next one is tried
-            u = choose(us, s, slot)
+            u = choose(us, s, slot, at)
             if not u: log(slot + ': Drive me iske liye kuch nahi hai'); break
+            if slot in special.KINDS:
+                try:
+                    note = special.make(sys.modules[__name__], slot, u, s, seen, at)
+                    if at: s.setdefault('booked', {})[slot + ' ' + at.isoformat()] = note
+                    save(s)
+                except (subprocess.CalledProcessError, RuntimeError, ValueError, OSError) as x: log('failed:', type(x).__name__)
+                break
             st = s['units'].setdefault(u['id'], {'kind': u['kind'], 'shorts': []})
             try:
                 if make(slot, u, s, seen, at):
