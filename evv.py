@@ -105,7 +105,7 @@ def choose(us, s, slot, at=None):
     if slot in special.KINDS: return special.pick(sys.modules[__name__], us, s, slot, at)
     open_ = [u for u in us if not s['units'].get(u['id'], {}).get('dead')]; st = lambda u: s['units'].get(u['id'], {})
     if FORCE and os.environ.get('CLIP', '').strip(): return next((u for u in open_ if os.environ['CLIP'].strip().lower() in u['name'].lower()), None)
-    if slot == 'long': return next((u for u in open_ if u['kind'] == 'vlog' and not st(u).get('long')), None)
+    if slot == 'long': return min((u for u in open_ if u['kind'] == 'vlog' and not st(u).get('long')), key=lambda u: (len(u['files']) < 2, u['at']), default=None)      # a folder with the pieces of one vlog goes first
     limit = {'event': 1, 'gaming': CFG['gaming_shorts_per_recording'], 'vlog': CFG['vlog_shorts_per_vlog']}
     todo = [u for u in open_ if len(st(u).get('shorts', [])) < st(u).get('max', limit[u['kind']])
             and (u['kind'] != 'vlog' or st(u).get('long'))]                                     # a vlog's Shorts follow the full video
@@ -299,10 +299,10 @@ def make(slot, u, s, seen, at=None):
     if st.get('files'): u = {**u, 'files': [f for f in u['files'] if tag(f) in st['files']]}      # a clip added later is not part of this plan
     else: st['files'] = [tag(f) for f in u['files']]
     if len(u['files']) < len(st['files']): st['dead'] = 'clip hata di gayi'; save(s); return False
-    clips = edit.probe(download(u))
+    clips = edit.probe(download(u)); clips = edit.in_order(clips, [u['files'][int(os.path.basename(c['path'])[:3])]['name'] for c in clips])
     if not clips: st['dead'] = 'video nahi khuli'; save(s); return False
     if long_:
-        segs = edit.pick_long(clips, CFG['long_max_minutes'] * 60)
+        segs = edit.pick_long(clips, CFG['folder_max_minutes' if len(clips) > 1 else 'long_max_minutes'] * 60)
         if sum(b - a for _, a, b in segs) < 75: st['long'] = 'too short'; save(s); log('vlog under 75 seconds: only Shorts'); return False
     else:
         if 'plan' not in st:
@@ -310,7 +310,7 @@ def make(slot, u, s, seen, at=None):
             st['plan'] = edit.pick_shorts(clips, u['kind'], want, CFG['short_seconds']); st['max'] = len(st['plan']); st['kills'] = list(edit.KILLS); st['at'] = list(edit.AT); log('kills found:', st['kills'] or 'none')
         if n > len(st['plan']): st['max'] = len(st['shorts']); save(s); return False
         segs = st['plan'][n - 1]
-    raw = edit.cut(clips, segs, not long_, WORK); words = edit.listen(raw, CFG['speech_language'])
+    raw = edit.cut(clips, segs, not long_, WORK, moves=long_); words = edit.listen(raw, CFG['speech_language'])
     m = write_meta(u, long_, edit.frames(raw, WORK, 8 if long_ else 5), ' '.join(w[2] for w in words), 'https://youtu.be/' + st['long'] if not long_ and re.fullmatch(r'[\w-]{11}', st.get('long', '')) else '', kills=(st.get('kills') or [0] * n)[n - 1] if not long_ and len(st.get('plan', [])) == 1 else 0)
     m['tags'] = extras.fill(m['tags'], u['kind'], ' '.join((u['name'], m['title'], m['description'])), ['evv99', mark]); spoken = None; lead = 0.0
     if u['kind'] == 'gaming' and not long_ and (CFG.get('voice') is True or FORCE and CFG.get('voice') == 'test') and sum(b - a for a, b, _ in words) < .15 * edit.length(raw):      # not over the owner's own live talking
@@ -355,7 +355,7 @@ def main():
     if not due: return log('nothing due')
     os.makedirs(OUT, exist_ok=True); seen = youtube_check(); us = units()
     for slot, at in due[:3]:
-        for _ in range(4):                              # an unusable item is noted and the next one is tried
+        for _ in range(12 if slot == 'long' else 4):                              # an unusable item is noted and the next one is tried
             u = choose(us, s, slot, at)
             if not u: log(slot + ': Drive me iske liye kuch nahi hai'); break
             if slot in special.KINDS:
