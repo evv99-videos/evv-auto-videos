@@ -16,4 +16,4 @@ jobs:
       - run: |
           sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends ffmpeg
           pip install -q --break-system-packages numpy requests Pillow
-          python3 -u killcheck.py
+          python3 -c "import evv, time; evv.FORCE = 'x'; u = next(x for x in evv.units() if len(x['files']) > 1); m = [f.get('videoMediaMetadata') or {} for f in u['files'] if f['mimeType'].startswith('video')]; print('clips', len(m), 'seconds', sum(int(x.get('durationMillis', 0)) for x in m) // 1000, 'no length', sum('durationMillis' not in x for x in m), 'upright', sum(int(x.get('height', 0)) > int(x.get('width', 0)) for x in m), 'size', {(x.get('width'), x.get('height')) for x in m}); t = time.time(); evv.download({'files': [f for f in u['files'] if f['mimeType'].startswith('video')][:6]}); print('6 downloads', round(time.time() - t))"
