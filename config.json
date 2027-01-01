@@ -10,6 +10,7 @@
   "gaming_shorts_per_recording": 3,
   "vlog_shorts_per_vlog": 2,
   "long_max_minutes": 9,
+  "folder_max_minutes": 30,
   "speech_language": "hi",
   "skip_words": ["cricket", "ipl", "wpl", "t20", "movie", "full song", "clash squad booyah with high kill and damage", "clash squad 8 kills to booyah", "6 kills but lost in the last battle"],
   "gaming_name": "Maharaj1_YT",
