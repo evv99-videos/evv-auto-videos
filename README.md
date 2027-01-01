@@ -10,7 +10,8 @@ RTU, IGNOU aur CRASH is Live se koi connection nahi.
 | **Gaming** | Ek recording se 3 tak Shorts |
 
 Roz 2 Shorts (1 PM aur 6 PM) aur Sunday 11 AM par 1 lamba video. Video pehle ban kar YouTube par schedule hoti hai aur apne time par khud **Public** hoti hai.
-Intro Drive ke EVV folder ki `EVV Intro.mp4` se aata hai: naya intro chahiye to wahi file badal do. Sirf Run workflow wale test Private rehte hain. Pehle dekhna ho to `config.json` me `review_days` badha do.
+Intro Drive ke EVV folder ki `EVV Intro.mp4` se aata hai: naya intro chahiye to wahi file badal do. Iske alawa: har tyohaar par subah 9 baje ek wish Short, aur Budh + Shanivaar 4 PM par ek "3 tips" Short. Inki tareekhein, lines aur tips `special.json` me hain.
+Sirf Run workflow wale test Private rehte hain. Pehle dekhna ho to `config.json` me `review_days` badha do.
 
 ## Setup (ek hi baar, sab NAYE Gmail se)
 
