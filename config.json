@@ -10,7 +10,7 @@
   "gaming_shorts_per_recording": 3,
   "vlog_shorts_per_vlog": 2,
   "long_max_minutes": 9,
-  "folder_max_minutes": 30,
+  "folder_max_minutes": 45,
   "cut_useless": true,
   "steady": true,
   "speech_language": "hi",
