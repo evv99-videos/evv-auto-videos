@@ -221,15 +221,20 @@ def tidy_up(clips, lang, ask, log):
         words = listen(c['path'], lang) if c['audio'] else []; left = keep(c, useless(c, words) + ask(words, c['dur'])); segs += [(i, a, b) for a, b in left]; gone += c['dur'] - sum(b - a for a, b in left)
     log(f'useless parts cut: {gone:.0f} s of {sum(c["dur"] for c in clips):.0f} s'); return segs
 MOVES = ['fade', 'smoothleft', 'circleopen', 'smoothup', 'slideleft', 'wipeleft', 'smoothright', 'radial']
-def cut(clips, segs, vertical, work, moves=False):
+def steady(c, a, t, trf):
+    """Takes the shake of the hand out of a piece. Returns the filter for it, or nothing if the tool is missing. The picture moves and zooms by 7 percent at most, so a real pan stays a pan."""
+    r = subprocess.run(['ffmpeg', '-y', '-v', 'error', '-nostdin', '-ss', f'{a}', '-t', f'{t + 1:.3f}', '-i', c['path'], '-an', '-vf', f'vidstabdetect=shakiness=8:accuracy=12:stepsize=8:result={trf}', '-f', 'null', '-'], capture_output=True)
+    if r.returncode or not os.path.exists(trf): print('not steadied', flush=True); return ''
+    return f"vidstabtransform=input={trf}:smoothing=30:maxshift={int(min(c['w'], c['h']) * .07)}:maxangle=0.06:optzoom=1:interpol=bicubic,unsharp=5:5:0.5:3:3:0,"
+def cut(clips, segs, vertical, work, moves=False, calm=False):
     """One file from all pieces. With moves, every new clip comes in with a transition over the last picture of the clip before, so nothing that was filmed is lost and no time shifts."""
     d = f'{work}/seg'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d); W, H = (1080, 1920) if vertical else (1920, 1080); names = []
     for n, (i, a, b) in enumerate(segs):
-        c = clips[i]; t = max(1, round((b - a) * 30)) / 30; tall = c['h'] > c['w'] * 1.2; fill = f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}'
-        if tall == vertical: v = f'[0:v:0]{fill}'
+        c = clips[i]; t = max(1, round((b - a) * 30)) / 30; tall = c['h'] > c['w'] * 1.2; fill = f'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}'; still_ = steady(c, a, t, f'{d}/{n}.trf') if calm else ''
+        if tall == vertical: v = f'[0:v:0]{still_}{fill}'
         else:                                           # blurred copy behind, picture in front
             front = f"crop='min(iw,ih*1.25)':ih,scale={W}:-2" if vertical else f'scale=-2:{H}'
-            v = f'[0:v:0]split[x][y];[x]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},gblur=sigma=12,eq=brightness=-0.12,scale={W}:{H}[bg];[y]{front}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2'
+            v = f'[0:v:0]{still_}split[x][y];[x]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},gblur=sigma=12,eq=brightness=-0.12,scale={W}:{H}[bg];[y]{front}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2'
         au = '[0:a:0]aresample=48000:async=1,apad' if c['audio'] else 'anullsrc=r=48000:cl=stereo'
         out = f'{d}/{n:03d}.mkv'; still = []; end = f'{v},fps=30,setsar=1,tpad=stop_mode=clone:stop_duration=2,format=yuv420p'; sound = f'{au},aformat=channel_layouts=stereo'
         if moves and n and segs[n - 1][0] != i and t > 1.5:
