@@ -222,13 +222,13 @@ def useless(c, words):
     still = [(a + 4, b) for a, b in spans((move < .7) & ~talk, R, 7)]      # four seconds of it are enough
     return bad + still
 def keep(c, cuts):
-    """What is left of a clip: [(from, to)]. Crumbs under 1.2 s go too. If more than half would go, the clip stays as it is."""
+    """What is left of a clip: [(from, to)]. Crumbs under 1.2 s go too. If more than four fifths would go, the clip stays as it is."""
     out, t = [], 0.0
     for a, b in sorted(cuts):
         if a - t >= 1.2: out.append((round(t, 2), round(a, 2)))
         t = max(t, b)
     if c['dur'] - t >= 1.2: out.append((round(t, 2), round(c['dur'], 2)))
-    return out if sum(b - a for a, b in out) >= .5 * c['dur'] else [(0, round(c['dur'], 2))]
+    return out if sum(b - a for a, b in out) >= .2 * c['dur'] else [(0, round(c['dur'], 2))]
 def hear(c, lang):
     """The words of one clip: from Groq in seconds, else with the slower tool on this machine."""
     key = os.environ.get('GROQ_API_KEY', '').strip()
@@ -247,11 +247,24 @@ def hear(c, lang):
         except Exception as x: print('fast listening left out:', type(x).__name__, flush=True)
     return listen(c['path'], lang)
 def frames30(a, b): return max(1, round((b - a) * 30)) / 30
-def tidy_up(clips, lang, ask, log):
+def hush(words, dur, most=18):
+    """The middle of long stretches in which nobody speaks: twelve seconds from its start and three before its end stay, and in a very long one twelve of every forty."""
+    edge = [0.0]; gaps = []
+    for a, b, _ in words:
+        if a - edge[-1] > most: gaps.append((edge[-1] + 12, a - 3))
+        edge.append(max(edge[-1], b))
+    if dur - edge[-1] > most: gaps.append((edge[-1] + 12, dur - 3))
+    return [(x, min(b, x + 28)) for a, b in gaps if b - a > 1.5 for x in np.arange(a, b - 1.5, 40)]
+def silent(words, dur, step=3):
+    """Times at which somebody who watches has to judge the picture alone."""
+    return [t for t in np.arange(step / 2, dur, step) if not any(a - 1 < t < b + 1 for a, b, _ in words)]
+def tidy_up(clips, lang, ask, look, log):
     """A whole vlog without its useless parts, in the order of the day. Returns (pieces, words with their time in the finished vlog)."""
-    said = [hear(c, lang) for c in clips]; log('speech heard'); slip = ask(said, [c['dur'] for c in clips]); segs, words, t = [], [], 0.0
+    said = [hear(c, lang) for c in clips]; log('speech heard'); slip = ask(said, [c['dur'] for c in clips]); dull = look(clips, said); segs, words, t = [], [], 0.0; size = lambda x: sum(b - a for a, b in x)
+    log(f'found: {sum(map(size, slip)):.0f} s of slips, {sum(map(size, dull)):.0f} s without use, {sum(size(hush(w, c["dur"])) for w, c in zip(said, clips) if not c.get("photo")):.0f} s of long silence')
     for i, c in enumerate(clips):
-        for a, b in ([(0, c['dur'])] if c.get('photo') else keep(c, useless(c, said[i]) + slip[i])):
+        if not said[i] and not c.get('photo') and size(dull[i]) > .8 * c['dur']: continue      # nothing in it at all
+        for a, b in ([(0, c['dur'])] if c.get('photo') else keep(c, useless(c, said[i]) + slip[i] + dull[i] + hush(said[i], c['dur']))):
             segs.append((i, a, b)); d = frames30(a, b); words += [(t + x - a, t + min(y, b) - a, w) for x, y, w in said[i] if a <= x < b - .1]; t += d
     log(f'useless parts cut: {sum(c["dur"] for c in clips) - t:.0f} s of {sum(c["dur"] for c in clips):.0f} s'); return segs, words
 MOVES = ['fade', 'smoothleft', 'circleopen', 'smoothup', 'slideleft', 'wipeleft', 'smoothright', 'radial']
@@ -277,10 +290,11 @@ def cut(clips, segs, vertical, work, moves=False, calm=False):
             v = f'[0:v:0]split[x][y];[x]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},gblur=sigma=12,eq=brightness=-0.12,scale={W}:{H}[bg];[y]{front}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2'
         au = '[0:a:0]aresample=48000:async=1,apad' if c['audio'] else 'anullsrc=r=48000:cl=stereo'
         out = f'{d}/{n:03d}.mkv'; still = []; end = f'{v},fps=30,setsar=1,tpad=stop_mode=clone:stop_duration=2,format=yuv420p'; sound = f'{au},aformat=channel_layouts=stereo'
-        if moves and n and segs[n - 1][0] != i and t > 1.5:
+        same = n and segs[n - 1][0] == i                # a jump inside one clip only fades softly
+        if moves and n and t > 1.5:
             last = f'{d}/last.png'; ff('-sseof', -0.2, '-i', names[-1], '-update', 1, last); still = ['-loop', 1, '-framerate', 30, '-t', .6, '-i', last]
-            end += f'[b];[1:v]scale={W}:{H},fps=30,setsar=1,format=yuv420p,settb=1/30[s];[b]settb=1/30[e];[s][e]xfade=transition={MOVES[n % len(MOVES)]}:duration=0.5:offset=0'
-            sound = f'{sound},atrim=0:{t:.4f},afade=t=in:d=0.12[m];anoisesrc=r=48000:a=0.5:c=pink:d=0.6:seed={n},highpass=f=400,lowpass=f=3500,afade=t=in:d=0.25,afade=t=out:st=0.25:d=0.35,volume=0.22,aformat=channel_layouts=stereo[w];[m][w]amix=inputs=2:duration=first:normalize=0'      # a soft whoosh
+            end += f'[b];[1:v]scale={W}:{H},fps=30,setsar=1,format=yuv420p,settb=1/30[s];[b]settb=1/30[e];[s][e]xfade=transition={'fade' if same else MOVES[n % len(MOVES)]}:duration={0.3 if same else 0.5}:offset=0'
+            if not same: sound = f'{sound},atrim=0:{t:.4f},afade=t=in:d=0.12[m];anoisesrc=r=48000:a=0.5:c=pink:d=0.6:seed={n},highpass=f=400,lowpass=f=3500,afade=t=in:d=0.25,afade=t=out:st=0.25:d=0.35,volume=0.22,aformat=channel_layouts=stereo[w];[m][w]amix=inputs=2:duration=first:normalize=0'      # a soft whoosh
         names.append(out)
         ff(*pre, '-ss', a, '-i', c['path'], *still, '-filter_complex', f'{end}[v];{sound}[a]', '-map', '[v]', '-map', '[a]', '-t', f'{t:.4f}', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', 18, '-video_track_timescale', 15360, '-c:a', 'pcm_s16le', out)
         for x in glob.glob(f'{d}/calm{n}.mkv*'): os.remove(x)
@@ -315,6 +329,7 @@ def captions(words, vertical, hook, path):
             end = g[j + 1][0] if j + 1 < len(g) else min(w[1] + .35, limit)
             if end > w[0]: o.append(f"Dialogue: 0,{stamp(w[0])},{stamp(end)},C," + ' '.join((r'{\c&H00D7FF&}' + clean(x[2]) + r'{\c&HFFFFFF&}') if q == j else clean(x[2]) for q, x in enumerate(g)))
     open(path, 'w', encoding='utf-8').write('\n'.join(o) + '\n')
+CLEAR = 'highpass=f=95,afftdn=nr=14:nf=-38:tn=1,equalizer=f=260:t=q:w=1:g=-2.5,equalizer=f=3200:t=q:w=1.1:g=4.5,equalizer=f=8000:t=q:w=1:g=1.5,dynaudnorm=f=300:g=15:p=0.85:m=5,acompressor=threshold=-22dB:ratio=3:attack=8:release=180:makeup=1.6'      # a clear voice: less wind and hum, more of what makes words easy to hear, near and far equally loud
 def finish(raw, words, out, vertical, kind, hook, work, seed, voice=None):
     dur = length(raw); ass = f'{work}/c.ass'; captions(words, vertical, hook, ass)
     talk = sum(b - a for a, b, _ in words) / dur; music = sorted(glob.glob('assets/music/*.mp3'))
@@ -325,8 +340,8 @@ def finish(raw, words, out, vertical, kind, hook, work, seed, voice=None):
     else:
         extra = ['-stream_loop', -1, '-i', random.Random(seed).choice(music)]
         # an event clip without talking gets music instead of the songs playing in the hall
-        mine, theirs = (.08, .7) if kind == 'event' and talk < .15 else (1, .16)
-        au = f'[0:a]volume={mine}[o];[1:a]volume={theirs}[m];[o][m]amix=inputs=2:duration=first:normalize=0,{end}'
+        mine, theirs = (.08, .7) if kind == 'event' and talk < .15 else (1, .08)
+        au = f'[0:a]{CLEAR if mine == 1 else "anull"},volume={mine},aformat=sample_rates=48000:channel_layouts=stereo,asplit[o][k];[1:a]volume={theirs},aformat=sample_rates=48000:channel_layouts=stereo[n];[n][k]sidechaincompress=threshold=0.05:ratio={3 if mine == 1 else 1}:attack=20:release=500[m];[o][m]amix=inputs=2:duration=first:normalize=0,{end}'
     ff('-i', raw, *extra, '-filter_complex', vf + ';' + au, '-map', '[v]', '-map', '[a]', '-t', f'{dur:.3f}', '-c:v', 'libx264', '-preset', 'veryfast' if dur > 480 else 'medium', '-crf', 20, '-maxrate', '14M', '-bufsize', '28M', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out)
 def frames(raw, work, n):
     dur, out = length(raw), []
