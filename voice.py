@@ -60,8 +60,29 @@ def ready():
     if os.path.exists(PY): return
     subprocess.run([sys.executable, '-m', 'venv', ENV], check=True); pip = [PY, '-m', 'pip', 'install', '-q']
     subprocess.run(pip + ['torch==2.6.0', 'torchaudio==2.6.0', '--index-url', 'https://download.pytorch.org/whl/cpu'], check=True); subprocess.run(pip + ['chatterbox-tts==0.1.7', 'setuptools<81', 'soundfile'], check=True)
+AI_VOICES = {'female_ai': 'hi-IN-SwaraNeural', 'male_ai': 'hi-IN-MadhurNeural'}
+def say_ai(edit, lines, work, voice):
+    """Microsoft Edge TTS. Free, needs no sample, needs the internet."""
+    try: import edge_tts
+    except ImportError: subprocess.run([sys.executable, '-m', 'pip', 'install', '--quiet', '--break-system-packages', 'edge-tts'], check=True); import edge_tts
+    import asyncio; d = f'{work}/voice'; os.makedirs(d, exist_ok=True); ok = {}
+    async def go(text, path, rate, pitch): await edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).save(path)
+    for turn in range(2):
+        todo = [i for i in range(len(lines)) if i not in ok]
+        if not todo: break
+        for i in todo:
+            feel, pace = MOOD[lines[i][0]]
+            rate = f'{int((.5 - pace) * 100):+d}%'; pitch = f'{int((feel - .5) * 30):+d}Hz'      # faster and higher at a kill
+            p = f'{d}/{i}-{turn}.mp3'; q = f'{d}/{i}.wav'
+            try: asyncio.run(go(lines[i][2], p, rate, pitch))
+            except Exception as x: print('edge-tts:', type(x).__name__, flush=True); continue
+            subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', p, '-af', 'silenceremove=1:0:-42dB,areverse,silenceremove=1:0:-42dB,areverse,highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=5:release=80,loudnorm=I=-15:TP=-1.5,aresample=48000', '-ac', '1', q], check=True)
+            if good(q, lines[i][2], edit.listen): ok[i] = q
+    return ok
 def say(evv, edit, lines, work):
     """Makes the sound of [(what, kill number, text)]. Returns {line number: file}, only with the lines that are clear."""
+    kind = evv.CFG.get('voice')
+    if kind in AI_VOICES: return say_ai(edit, lines, work, AI_VOICES[kind])
     ref = sample(evv, work)
     if not ref: evv.log('voice: no sample in Drive'); return {}
     ready(); d = f'{work}/voice'; os.makedirs(d, exist_ok=True); ok = {}
