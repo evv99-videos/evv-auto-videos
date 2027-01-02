@@ -28,3 +28,4 @@
 | 01 Jan 2027, 04:02 PM | Short | tips | Schedule: 02 Jan, 04:00 PM | https://youtu.be/ykZpnOonKbc |
 | 01 Jan 2027, 04:11 PM | Short | vlog | Schedule: 02 Jan, 06:00 PM | https://youtu.be/v-xYrfJHOMo |
 | 01 Jan 2027, 11:11 PM | Full video | vlog | Schedule: 03 Jan, 11:00 AM | https://youtu.be/c62J9AxTDlw |
+| 02 Jan 2027, 11:25 AM | Short | gaming | Schedule: 03 Jan, 01:00 PM | https://youtu.be/Hqa92i3UsEw |
