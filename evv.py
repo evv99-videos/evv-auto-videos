@@ -350,7 +350,7 @@ def make(slot, u, s, seen, at=None):
     raw = edit.cut(clips, segs, not long_, WORK, moves=long_, calm=u['kind'] != 'gaming' and CFG.get('steady', True)); log('pieces joined'); words = edit.listen(raw, CFG['speech_language']) if heard is None else heard
     m = write_meta(u, long_, edit.frames(raw, WORK, 8 if long_ else 5), ' '.join(w[2] for w in words), 'https://youtu.be/' + st['long'] if not long_ and re.fullmatch(r'[\w-]{11}', st.get('long', '')) else '', kills=(st.get('kills') or [0] * n)[n - 1] if not long_ and len(st.get('plan', [])) == 1 else 0)
     m['tags'] = extras.fill(m['tags'], u['kind'], ' '.join((u['name'], m['title'], m['description'])), ['evv99', mark]); spoken = None; lead = 0.0
-    if u['kind'] == 'gaming' and not long_ and (CFG.get('voice') is True or FORCE and CFG.get('voice') == 'test') and sum(b - a for a, b, _ in words) < .15 * edit.length(raw):      # not over the owner's own live talking
+    if u['kind'] == 'gaming' and not long_ and (CFG.get('voice') in (True, 'female_ai', 'male_ai') or FORCE and CFG.get('voice') == 'test') and sum(b - a for a, b, _ in words) < .15 * edit.length(raw):      # not over the owner's own live talking
         beats = (st.get('at') or [[]] * n)[n - 1]; told = {int(x) for x in re.findall(r'(\d+)\s*(?:kill|frag)', u['name'].lower())}
         try: import voice; spoken = voice.make(sys.modules[__name__], edit, beats, edit.length(raw), mark, WORK, s.get('said', []), sure=not told or told == {len(beats)})
         except (Exception, SystemExit) as x: log('voice left out:', type(x).__name__)
