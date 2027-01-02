@@ -379,7 +379,7 @@
   "short 2027-01-02T13:00:00+05:30": {
    "id": "KctQ7uhwsf0",
    "timed": true,
-   "live": false
+   "live": true
   },
   "tips 2027-01-02T16:00:00+05:30": {
    "id": "ykZpnOonKbc",
