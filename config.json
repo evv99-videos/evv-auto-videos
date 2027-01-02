@@ -16,7 +16,7 @@
   "speech_language": "hi",
   "skip_words": ["cricket", "ipl", "wpl", "t20", "movie", "full song", "clash squad booyah with high kill and damage", "clash squad 8 kills to booyah", "6 kills but lost in the last battle", "delhi zoo"],
   "gaming_name": "Maharaj1_YT",
-  "voice": false,
+  "voice": "female_ai",
   "trash_raw": true,
   "paused": false
 }
